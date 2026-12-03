@@ -41,7 +41,7 @@ function mmgwc_uninstall_site(): void {
 		delete_site_option( $opt );
 	}
 
-	foreach ( array( 'mmgwc_update_info_v3', 'mmgwc_update_failed' ) as $name ) {
+	foreach ( array( 'mmgwc_update_info_v4', 'mmgwc_update_failed' ) as $name ) {
 		delete_site_transient( $name );
 	}
 

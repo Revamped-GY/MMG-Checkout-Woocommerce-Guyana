@@ -9,8 +9,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Primary update channel: GitHub Releases. The updater fetches
  * https://api.github.com/repos/<owner>/<repo>/releases/latest
  * locates the .zip asset attached to the release, requires and verifies its
- * .zip.sha256 sidecar before installation, and feeds that into the
- * standard WordPress plugin update flow.
+ * .zip.sha256 and .zip.sig sidecars before installation, and feeds that into
+ * the standard WordPress plugin update flow.
  *
  * Optional fallback: a self-hosted JSON manifest. If the GitHub call fails
  * (network error, rate limit, repo unavailable) and `MMGWC_UPDATE_JSON_URL`
@@ -27,11 +27,16 @@ if ( ! defined( 'ABSPATH' ) ) {
  *   - Tag must match a sane semantic version pattern.
  *   - Every advertised package requires a SHA-256 value and is verified
  *     before install.
+ *   - The version and SHA-256 value must carry an Ed25519 signature made with
+ *     the release key, so a changed release or manifest is refused.
  */
 class MMGWC_Updater {
 
     /** @var string Default repository (owner/name). Override with the `mmgwc_github_repo` filter or the MMGWC_GITHUB_REPO constant. */
     private const DEFAULT_REPO = 'Revamped-GY/MMG-Checkout-Woocommerce-Guyana';
+
+    /** @var string[] Base64 Ed25519 public keys that may sign a release. */
+    private const PUBLIC_KEYS = array( 'VOU/hAugnwP/PAlJAT4/Lac+2yA232vTTfcRRLQHG+Q=' );
 
     /** @var string */
     private static $plugin_file = '';
@@ -43,7 +48,7 @@ class MMGWC_Updater {
     private static $slug = 'mmg-checkout-woocommerce';
 
     /** @var string */
-    private static $cache_key = 'mmgwc_update_info_v3';
+    private static $cache_key = 'mmgwc_update_info_v4';
 
     /** @var string */
     private static $failed_key = 'mmgwc_update_failed';
@@ -231,6 +236,7 @@ class MMGWC_Updater {
         $expected_zip_name = 'mmg-checkout-woocommerce-v' . $version . '.zip';
         $download_url = '';
         $sha256_url   = '';
+        $signature_url = '';
         $ambiguous_assets = false;
         if ( ! empty( $data->assets ) && is_array( $data->assets ) ) {
             foreach ( $data->assets as $asset ) {
@@ -250,11 +256,17 @@ class MMGWC_Updater {
                         break;
                     }
                     $sha256_url = (string) $asset->browser_download_url;
+                } elseif ( $name === $expected_zip_name . '.sig' ) {
+                    if ( $signature_url !== '' ) {
+                        $ambiguous_assets = true;
+                        break;
+                    }
+                    $signature_url = (string) $asset->browser_download_url;
                 }
             }
         }
 
-        if ( $ambiguous_assets || $download_url === '' || $sha256_url === '' ) {
+        if ( $ambiguous_assets || $download_url === '' || $sha256_url === '' || $signature_url === '' ) {
             return false;
         }
 
@@ -271,26 +283,11 @@ class MMGWC_Updater {
             return false;
         }
 
-        // Pull the required SHA-256 sidecar.
-        $package_sha256 = '';
-        if ( $sha256_url !== '' ) {
-            $sha_scheme = strtolower( (string) wp_parse_url( $sha256_url, PHP_URL_SCHEME ) );
-            $sha_host = strtolower( (string) wp_parse_url( $sha256_url, PHP_URL_HOST ) );
-            if ( $sha_scheme !== 'https' || ! self::is_allowed_download_host( $sha_host, array( 'github.com', 'objects.githubusercontent.com' ) ) ) {
-                return false;
-            }
-            $sha_response = wp_safe_remote_get( $sha256_url, array( 'timeout' => 8, 'reject_unsafe_urls' => true ) );
-            if ( ! is_wp_error( $sha_response ) && 200 === (int) wp_remote_retrieve_response_code( $sha_response ) ) {
-                $sha_body = (string) wp_remote_retrieve_body( $sha_response );
-                if ( strlen( $sha_body ) <= 4096 && preg_match( '/\b([a-fA-F0-9]{64})\b/', $sha_body, $m ) ) {
-                    $package_sha256 = strtolower( $m[1] );
-                }
-            }
-        }
-
         // GitHub releases are built by this repository and must carry the
-        // checksum asset. Do not advertise an unverifiable package.
-        if ( $package_sha256 === '' ) {
+        // checksum and signature assets. Do not advertise an unverifiable package.
+        $package_sha256    = preg_match( '/\b([a-fA-F0-9]{64})\b/', self::fetch_sidecar( $sha256_url ), $m ) ? strtolower( $m[1] ) : '';
+        $package_signature = $package_sha256 === '' ? '' : trim( self::fetch_sidecar( $signature_url ) );
+        if ( ! self::is_signed( $version, $package_sha256, $package_signature ) ) {
             return false;
         }
 
@@ -308,6 +305,7 @@ class MMGWC_Updater {
             'version'        => $version,
             'download_url'   => esc_url_raw( $download_url ),
             'package_sha256' => $package_sha256,
+            'package_signature' => $package_signature,
             'source'         => 'github',
             'homepage'       => isset( $data->html_url ) ? esc_url_raw( (string) $data->html_url ) : 'https://revamped.gy/mmg-woocommerce-plugin-guyana',
             'last_updated'   => $last_updated,
@@ -345,7 +343,8 @@ class MMGWC_Updater {
 
     /**
      * Read a self-hosted JSON manifest as a fallback. Same shape as the
-     * pre-2.14.21 manifest at `revamped.gy/updates/mmg-checkout.json`.
+     * pre-2.14.21 manifest at `revamped.gy/updates/mmg-checkout.json`, plus
+     * `package_sha256` and `package_signature`.
      *
      * @return object|false
      */
@@ -409,7 +408,8 @@ class MMGWC_Updater {
                 $package_sha256 = $cleaned;
             }
         }
-        if ( $package_sha256 === '' ) {
+        $package_signature = isset( $data->package_signature ) && is_string( $data->package_signature ) ? trim( $data->package_signature ) : '';
+        if ( ! self::is_signed( $version, $package_sha256, $package_signature ) ) {
             return false;
         }
 
@@ -421,6 +421,7 @@ class MMGWC_Updater {
             'version'        => $version,
             'download_url'   => $download_url,
             'package_sha256' => $package_sha256,
+            'package_signature' => $package_signature,
             'source'         => 'manifest',
             'homepage'       => ! empty( $data->homepage ) ? esc_url_raw( (string) $data->homepage ) : 'https://revamped.gy/mmg-woocommerce-plugin-guyana',
             'last_updated'   => ! empty( $data->last_updated ) ? (string) $data->last_updated : '',
@@ -438,6 +439,53 @@ class MMGWC_Updater {
     // ---------------------------------------------------------------------
     // Shared helpers
     // ---------------------------------------------------------------------
+
+    /**
+     * Read a small text file published beside the release ZIP.
+     */
+    private static function fetch_sidecar( string $url ): string {
+        if ( strtolower( (string) wp_parse_url( $url, PHP_URL_SCHEME ) ) !== 'https'
+            || ! self::is_allowed_download_host( strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) ), array( 'github.com', 'objects.githubusercontent.com' ) ) ) {
+            return '';
+        }
+        $response = wp_safe_remote_get( $url, array( 'timeout' => 8, 'reject_unsafe_urls' => true ) );
+        if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+            return '';
+        }
+        $body = (string) wp_remote_retrieve_body( $response );
+        return strlen( $body ) <= 4096 ? $body : '';
+    }
+
+    /**
+     * The text a release signature covers. It names the version, so an old signed
+     * package cannot be offered as a new one.
+     */
+    public static function signed_text( string $version, string $sha256 ): string {
+        return self::$slug . "\n" . $version . "\n" . strtolower( $sha256 ) . "\n";
+    }
+
+    /**
+     * Whether a release key signed this version and checksum.
+     */
+    public static function is_signed( string $version, string $sha256, string $signature ): bool {
+        $raw = base64_decode( $signature, true );
+        if ( preg_match( '/^[a-fA-F0-9]{64}$/', $sha256 ) !== 1 || ! is_string( $raw ) || strlen( $raw ) !== 64 ) {
+            return false;
+        }
+        /** Filter the base64 Ed25519 public keys. A fork that publishes its own releases sets its own key. */
+        foreach ( (array) apply_filters( 'mmgwc_update_public_keys', self::PUBLIC_KEYS ) as $key ) {
+            $key = base64_decode( (string) $key, true );
+            try {
+                if ( is_string( $key ) && sodium_crypto_sign_verify_detached( $raw, self::signed_text( $version, $sha256 ), $key ) ) {
+                    return true;
+                }
+            } catch ( Throwable $e ) {
+                // Without the sodium extension WordPress throws on a malformed signature or key.
+                continue;
+            }
+        }
+        return false;
+    }
 
     /**
      * Whether the given lowercase host is acceptable for the package download.
@@ -620,6 +668,10 @@ class MMGWC_Updater {
         $expected = isset( $remote->package_sha256 ) ? strtolower( trim( (string) $remote->package_sha256 ) ) : '';
         if ( preg_match( '/^[a-f0-9]{64}$/', $expected ) !== 1 ) {
             return new WP_Error( 'mmgwc_update_hash_missing', 'MMG Checkout update package has no valid SHA-256 checksum. Update aborted.' );
+        }
+
+        if ( ! self::is_signed( (string) ( $remote->version ?? '' ), $expected, (string) ( $remote->package_signature ?? '' ) ) ) {
+            return new WP_Error( 'mmgwc_update_signature_invalid', 'MMG Checkout update package has no valid release signature. Update aborted.' );
         }
 
         $local_file = false;

@@ -9,6 +9,11 @@ if [ -n "$(git status --porcelain)" ] || [ "$(git rev-parse HEAD)" != "$(git rev
 	exit 1
 fi
 
+if [ -z "${MMGWC_SIGNING_KEY_COMMAND:-}" ]; then
+	echo "Set MMGWC_SIGNING_KEY_COMMAND to a command that prints the release signing key."
+	exit 1
+fi
+
 version=$(sed -nE 's/^ \* Version: *//p' mmg-checkout-woocommerce.php)
 tag="v${version}"
 if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -30,6 +35,8 @@ if ! grep -q '[^[:space:]]' build/notes.md; then
 	exit 1
 fi
 
+bash -c "$MMGWC_SIGNING_KEY_COMMAND" | php bin/sign.php "$version" "build/$name" > "build/$name.sig"
+
 # One command uploads every file before the release becomes visible.
-gh release create "$tag" "build/$name" "build/$name.sha256" build/mmg-checkout-woocommerce.zip \
+gh release create "$tag" "build/$name" "build/$name.sha256" "build/$name.sig" build/mmg-checkout-woocommerce.zip \
 	--target "$(git rev-parse HEAD)" --title "$tag" --notes-file build/notes.md --latest

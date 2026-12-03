@@ -49,7 +49,7 @@ You also need the OpenSSL extension for PHP and an MMG Merchant Checkout account
 
 ## Updates
 
-WordPress shows new versions on the Plugins and Updates pages, like any other plugin. Turn on automatic updates for MMG Checkout to install them without a click. Each update is checked against its published SHA-256 checksum before WordPress installs it.
+WordPress shows new versions on the Plugins and Updates pages, like any other plugin. Turn on automatic updates for MMG Checkout to install them without a click. Each update is checked against its SHA-256 checksum and the Revamped GY release signature before WordPress installs it.
 
 ## Solving common problems
 
@@ -74,6 +74,7 @@ Settings can be set in `wp-config.php` instead of the database. The Diagnostics 
 | `mmgwc_allowed_checkout_hosts` | Allow another MMG checkout domain |
 | `mmgwc_checkout_session_reuse_seconds` | Change how long a new MMG session can be reused. The default is 15 seconds. |
 | `mmgwc_github_repo` | Read updates from a fork |
+| `mmgwc_update_public_keys` | Accept releases signed with the key of a fork |
 
 MMG's own documentation covers [Merchant Checkout](https://mmg.gy/developer/Merchant%20Checkout.html) and the [Merchant Initiated API](https://mmg.gy/developer/Merchant%20Initiated.html). See [CONTRIBUTING.md](CONTRIBUTING.md) to work on the code.
 

@@ -2,6 +2,31 @@
 
 All notable changes to MMG Checkout for WooCommerce are recorded here. The format follows Keep a Changelog and the project follows Semantic Versioning.
 
+## [2.18.0] - 2026-12-03
+
+### Added
+
+- Subscription renewals can be paid with MMG app approval.
+
+### Changed
+
+- While a renewal payment waits for app approval or for review, its link takes no second payment, no new link replaces it, the customer cannot cancel it and no reminder is sent. The customer and staff see why.
+- An open MMG page delays a new renewal link for up to an hour.
+- With **Lock renewal price** on, the locked price is the price before coupons. A subscription that was not renewed yet is corrected when its next renewal order is created. A subscription that was already renewed keeps its stored price. If a coupon lowered that price, unlock it under Subscriptions to charge the current product price.
+
+### Fixed
+
+- When a replaced renewal link is paid late, the newer link closes so the customer is not asked to pay for the same period again. An order note tells staff when both were paid.
+- The total of a renewal order uses the locked price. It used the current product price before.
+- A price locked for one subscriber stays locked after a renewal.
+- A reminder is not sent when the customer pays while reminders are being sent.
+- Locking a price without an earlier order works on stores that enter prices with tax.
+- **Send reminder** says when no reminder was sent.
+
+### Security
+
+- Releases carry an Ed25519 signature. From this version on, one-click and automatic updates are installed only when the signature, version and SHA-256 checksum match.
+
 ## [2.17.0] - 2026-12-03
 
 ### Added

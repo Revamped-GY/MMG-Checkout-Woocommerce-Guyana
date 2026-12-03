@@ -18,6 +18,13 @@ final class MMGWC_Subscriptions {
 
 		// Restrict gateways on renewal order-pay pages.
 		add_filter( 'woocommerce_available_payment_gateways', array( __CLASS__, 'filter_gateways_for_renewal' ), 20 );
+
+		// A customer cannot cancel a renewal while its payment is being checked.
+		add_filter( 'woocommerce_valid_order_statuses_for_cancel', array( __CLASS__, 'filter_cancel_statuses' ), 20, 2 );
+	}
+
+	public static function filter_cancel_statuses( $statuses, $order = null ) {
+		return $order instanceof WC_Order && (string) $order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) === 'yes' && self::is_payment_unresolved( $order ) ? array() : $statuses;
 	}
 
 	public static function activate(): void {
@@ -146,9 +153,8 @@ final class MMGWC_Subscriptions {
 			return array();
 		}
 
-		// Hosted checkout only. A renewal that waits for an app approval could be
-		// replaced by the next reminder and paid twice.
-		return array_intersect_key( $gateways, array( 'mmg_checkout' => true ) );
+		// A renewal accepts MMG only.
+		return array_intersect_key( $gateways, array( 'mmg_checkout' => true, 'mmg_initiated' => true ) );
 	}
 
 	private static function product_subscription_config( int $product_id ): array {
@@ -265,8 +271,7 @@ final class MMGWC_Subscriptions {
 
 			$locked_unit_price = null;
 			if ( $config['lock_price'] ) {
-				$line_total = (float) $item->get_total();
-				$locked_unit_price = $qty > 0 ? ( $line_total / $qty ) : $line_total;
+				$locked_unit_price = self::lockable_unit_price( $order, $item );
 			}
 
 			$next_due = self::add_interval( $paid_dt, $config['interval_type'], $config['interval_count'] );
@@ -297,6 +302,33 @@ final class MMGWC_Subscriptions {
 
 		$order->update_meta_data( '_mmgwc_subscription_processed', 'yes' );
 		$order->save();
+
+		self::close_other_renewal_order( $order );
+	}
+
+	/**
+	 * A payment of a replaced link renews the subscription. The newer order must not
+	 * ask for the same period again.
+	 */
+	private static function close_other_renewal_order( $order ): void {
+		$sub = (string) $order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) === 'yes' ? self::get_subscription( absint( $order->get_meta( MMGWC_META_SUBSCRIPTION_ID ) ) ) : null;
+		$order_id = absint( $order->get_id() );
+		$other_id = is_array( $sub ) ? absint( $sub['renewal_order_id'] ?? 0 ) : 0;
+		if ( $other_id <= 0 || $other_id === $order_id ) {
+			return;
+		}
+		$other = wc_get_order( $other_id );
+		if ( $other && $other->is_paid() ) {
+			$order->add_order_note( 'Order #' . $other_id . ' already renewed this subscription. Check whether the customer paid twice for the same period.' );
+			return;
+		}
+
+		// From here on the newer order is not the active renewal and takes no payment.
+		global $wpdb;
+		$wpdb->update( self::table_name(), array( 'renewal_order_id' => $order_id ), array( 'id' => absint( $sub['id'] ) ) );
+		if ( ! self::close_renewal_order( $other_id, 'The subscription was renewed by order #' . $order_id . '.' ) && $other ) {
+			$other->add_order_note( 'The subscription was already renewed by order #' . $order_id . '. Check for a second MMG payment before you complete this order.' );
+		}
 	}
 
 	private static function add_interval( string $date_mysql, string $type, int $count ): string {
@@ -425,6 +457,11 @@ private static function compute_missed_cycles( string $due_mysql, string $today_
 			if ( $v === null ) {
 				unset( $fields[ $k ] );
 			}
+		}
+
+		// A renewal keeps the price that was locked for this subscription.
+		if ( $renewed_id > 0 && $existing && absint( $existing->lock_price ) === 1 && $existing->locked_unit_price !== null ) {
+			unset( $fields['lock_price'], $fields['locked_unit_price'] );
 		}
 
 		if ( $existing ) {
@@ -723,7 +760,13 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 				continue;
 			}
 
-			$sent = self::send_renewal_email( $sub, $stage );
+			// The customer may have paid since this list was read.
+			$fresh = self::get_subscription( $id );
+			if ( ! is_array( $fresh ) || (string) $fresh['next_due'] !== $next_due || ! in_array( (string) $fresh['status'], array( 'active', 'due', 'overdue' ), true ) ) {
+				continue;
+			}
+
+			$sent = self::send_renewal_email( $fresh, $stage );
 			if ( ! $sent ) {
 				continue;
 			}
@@ -867,12 +910,11 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 				return $existing_order_id;
 			}
 
+			// Never ask for a second payment while the first has no final result.
 			$previous_order_id = absint( $sub['renewal_order_id'] ?? 0 );
-			if ( $previous_order_id > 0 ) {
-				$previous = wc_get_order( $previous_order_id );
-				if ( $previous && ! $previous->is_paid() && in_array( (string) $previous->get_status(), array( 'pending', 'failed' ), true ) ) {
-					$previous->update_status( 'cancelled', 'Renewal link replaced after its configured expiry.' );
-				}
+			if ( $previous_order_id > 0 && ! self::close_renewal_order( $previous_order_id, 'Renewal link replaced after its configured expiry.' ) ) {
+				MMGWC_Logger::info( 'No new renewal order: the current one waits for a payment result', array( 'subscription_id' => $sub_id, 'order_id' => $previous_order_id ) );
+				return 0;
 			}
 
 			$expires_at = time() + ( $expiry_days * DAY_IN_SECONDS );
@@ -892,13 +934,70 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 		}
 	}
 
+	/**
+	 * Cancel an unpaid renewal order. Returns false when a payment for it has no final
+	 * result yet. The payment lock keeps an approval request from starting meanwhile.
+	 */
+	private static function close_renewal_order( int $order_id, string $note ): bool {
+		if ( ! MMGWC_Payment_Verifier::acquire_order_lock( $order_id ) ) {
+			return false;
+		}
+		try {
+			$order = MMGWC_Payment_Context::fresh_order( $order_id );
+			if ( self::is_payment_unresolved( $order ) || self::is_hosted_payment_open( $order ) ) {
+				return false;
+			}
+			if ( $order && ! $order->is_paid() && in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true ) ) {
+				$order->update_status( 'cancelled', $note );
+			}
+			return true;
+		} finally {
+			MMGWC_Payment_Verifier::release_order_lock( $order_id );
+		}
+	}
+
+	/**
+	 * Whether MMG may still settle a payment for this renewal order, or staff must
+	 * review one. Staff settle it by completing or cancelling the order.
+	 */
+	public static function is_payment_unresolved( $order ): bool {
+		if ( ! $order || $order->is_paid() || ! in_array( (string) $order->get_status(), array( 'pending', 'failed', 'on-hold' ), true ) ) {
+			return false;
+		}
+		$verification = (string) $order->get_meta( MMGWC_META_VERIFICATION_STATUS );
+		return $order->get_status() === 'on-hold'
+			|| (string) $order->get_meta( MMGWC_META_REVIEW_TXN_ID ) !== ''
+			|| MMGWC_Initiated_Payments::has_open_request( $order )
+			|| ( $verification !== 'review:sandbox_on_live' && preg_match( '/^(failed:|review:|payment_confirmed_review$)/', $verification ) === 1 );
+	}
+
+	/**
+	 * Whether the customer may still be paying on the MMG page. MMG reports a failed,
+	 * cancelled or expired attempt and that clears the time.
+	 */
+	private static function is_hosted_payment_open( $order ): bool {
+		return $order && ! $order->is_paid()
+			&& in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true )
+			&& time() - absint( $order->get_meta( '_mmgwc_last_checkout_url_at' ) ) < HOUR_IN_SECONDS;
+	}
+
+	/**
+	 * Whether the customer must wait for the result of a renewal payment.
+	 */
+	public static function is_renewal_payment_waiting( int $subscription_id ): bool {
+		$sub = self::get_subscription( $subscription_id );
+		$order_id = is_array( $sub ) ? absint( $sub['renewal_order_id'] ?? 0 ) : 0;
+		$order = $order_id > 0 ? wc_get_order( $order_id ) : null;
+		return self::is_payment_unresolved( $order ) || self::is_hosted_payment_open( $order );
+	}
+
 	private static function reusable_renewal_order_id( array $sub, int $expiry_days ): int {
 		$order_id = absint( $sub['renewal_order_id'] ?? 0 );
 		if ( $order_id <= 0 ) {
 			return 0;
 		}
 		$order = wc_get_order( $order_id );
-		if ( ! $order || $order->is_paid() || ! in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true ) || ! self::is_active_renewal_order( $order ) ) {
+		if ( ! $order || $order->is_paid() || ! in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true ) || self::is_payment_unresolved( $order ) || ! self::is_active_renewal_order( $order ) ) {
 			return 0;
 		}
 		$created_at = isset( $sub['renewal_order_created_at'] ) ? (string) $sub['renewal_order_created_at'] : '';
@@ -951,8 +1050,18 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 		$lock_price = absint( $sub['lock_price'] ?? 0 ) === 1;
 		$locked_unit_price = isset( $sub['locked_unit_price'] ) ? $sub['locked_unit_price'] : null;
 
+		// Before 2.18.0 a coupon on the first order lowered the stored price.
+		$first_order = $lock_price ? wc_get_order( absint( $sub['last_order_id'] ?? 0 ) ) : null;
+		$first_price = $first_order && $first_order->get_coupon_codes() && (string) $first_order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) !== 'yes' ? self::lockable_price_from_order( $first_order, $sub ) : null;
+		if ( $first_price !== null && $locked_unit_price !== null && $first_price > (float) $locked_unit_price ) {
+			global $wpdb;
+			$locked_unit_price = $first_price;
+			$wpdb->update( self::table_name(), array( 'locked_unit_price' => $first_price ), array( 'id' => absint( $sub['id'] ?? 0 ) ) );
+		}
+
 		if ( $lock_price && $locked_unit_price !== null && $item_id ) {
-			$item = $order->get_item( $item_id );
+			// The order's own copy of the item, so that the order total uses the locked price.
+			$item = $order->get_item( $item_id, false );
 			if ( $item && is_a( $item, 'WC_Order_Item_Product' ) ) {
 				$subtotal = (float) $locked_unit_price * $qty;
 				$item->set_subtotal( $subtotal );
@@ -997,6 +1106,32 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 	}
 
 	
+/**
+ * The unit price of an order line. With a coupon on the order this is the price before
+ * it, so a one-off coupon does not discount every renewal. A price that staff lowered
+ * on the order itself is kept.
+ */
+private static function lockable_unit_price( $order, $item ): float {
+	$amount = $order->get_coupon_codes() ? $item->get_subtotal() : $item->get_total();
+	return (float) $amount / max( 1, absint( $item->get_quantity() ) );
+}
+
+/**
+ * The price to lock for a subscription, from an order that paid for it. The last line
+ * counts, as in handle_paid_order().
+ */
+private static function lockable_price_from_order( $order, array $sub ): ?float {
+	$price = null;
+	foreach ( $order->get_items() as $item ) {
+		if ( is_a( $item, 'WC_Order_Item_Product' )
+			&& absint( $item->get_product_id() ) === absint( $sub['product_id'] )
+			&& in_array( absint( $sub['variation_id'] ), array( 0, absint( $item->get_variation_id() ) ), true ) ) {
+			$price = self::lockable_unit_price( $order, $item );
+		}
+	}
+	return $price;
+}
+
 public static function set_lock_price( int $subscription_id, bool $lock ): void {
 	global $wpdb;
 	$table = self::table_name();
@@ -1018,34 +1153,16 @@ public static function set_lock_price( int $subscription_id, bool $lock ): void 
 		// Use existing locked_unit_price if present. Otherwise, attempt to derive from last paid order or product price.
 		$locked = $sub['locked_unit_price'] ?? null;
 		if ( $locked === null || $locked === '' ) {
-			$qty = max( 1, absint( $sub['quantity'] ?? 1 ) );
-			$last_order_id = absint( $sub['last_order_id'] ?? 0 );
-			if ( $last_order_id > 0 ) {
-				$order = wc_get_order( $last_order_id );
-				if ( $order ) {
-					foreach ( $order->get_items() as $item ) {
-						if ( ! is_a( $item, 'WC_Order_Item_Product' ) ) {
-							continue;
-						}
-						$pid = absint( $item->get_product_id() );
-						$vid = absint( $item->get_variation_id() );
-						if ( $pid === absint( $sub['product_id'] ) && ( $vid === absint( $sub['variation_id'] ) || absint( $sub['variation_id'] ) === 0 ) ) {
-							$line_total = (float) $item->get_total();
-							$locked = $qty > 0 ? ( $line_total / $qty ) : $line_total;
-							break;
-						}
-					}
-				}
-			}
-
-			if ( $locked === null || $locked === '' ) {
+			$last_order = wc_get_order( absint( $sub['last_order_id'] ?? 0 ) );
+			$locked = $last_order ? self::lockable_price_from_order( $last_order, $sub ) : null;
+			if ( $locked === null ) {
 				$product_id = absint( $sub['variation_id'] ?? 0 );
 				if ( $product_id <= 0 ) {
 					$product_id = absint( $sub['product_id'] ?? 0 );
 				}
 				$prod = $product_id > 0 ? wc_get_product( $product_id ) : null;
 				if ( $prod ) {
-					$locked = (float) $prod->get_price();
+					$locked = (float) wc_get_price_excluding_tax( $prod );
 				}
 			}
 		}

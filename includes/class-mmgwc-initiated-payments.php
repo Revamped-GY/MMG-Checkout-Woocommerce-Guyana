@@ -14,6 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class MMGWC_Initiated_Payments {
 	private const CRON_HOOK = 'mmgwc_check_initiated_payment';
 	private const ACTION_GROUP = 'mmg-checkout';
+	private const UNCERTAIN_STATUSES = array( 'initiating', 'initiation_uncertain', 'verification_failed', 'review', 'payment_confirmed_review' );
 	private const START_LOCK_TTL = 90;
 	private const REQUEST_WINDOW = 600;
 	private const SCHEDULE_LOCK_TTL = 30;
@@ -693,10 +694,19 @@ final class MMGWC_Initiated_Payments {
 		<?php
 	}
 
+	/**
+	 * Whether an approval request for this order has no final result yet.
+	 */
+	public static function has_open_request( WC_Order $order ): bool {
+		$status = strtolower( trim( (string) $order->get_meta( MMGWC_META_INITIATED_STATUS ) ) );
+		return in_array( $status, self::UNCERTAIN_STATUSES, true )
+			|| ( trim( (string) $order->get_meta( MMGWC_META_INITIATED_REFERENCE ) ) !== '' && ! in_array( $status, self::failed_provider_statuses(), true ) );
+	}
+
 	private static function existing_request_result( WC_Order $order ) {
 		$status = strtolower( trim( (string) $order->get_meta( MMGWC_META_INITIATED_STATUS ) ) );
 		$reference = trim( (string) $order->get_meta( MMGWC_META_INITIATED_REFERENCE ) );
-		if ( in_array( $status, array( 'initiating', 'initiation_uncertain', 'verification_failed', 'review', 'payment_confirmed_review' ), true ) ) {
+		if ( in_array( $status, self::UNCERTAIN_STATUSES, true ) ) {
 			return new WP_Error( 'mmgwc_previous_request_review', 'A previous MMG request has no final result. Do not try again while the store reviews the payment record.' );
 		}
 		if ( preg_match( '/^\d{1,64}$/', $reference ) === 1 && ! in_array( $status, self::failed_provider_statuses(), true ) ) {

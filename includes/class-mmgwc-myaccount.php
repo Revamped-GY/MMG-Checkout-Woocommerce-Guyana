@@ -140,7 +140,11 @@ public static function handle_subscription_actions(): void {
 			wp_safe_redirect( $pay_url );
 			exit;
 		}
-		wc_add_notice( 'Unable to prepare the renewal. Please try again.', 'error' );
+		if ( MMGWC_Subscriptions::is_renewal_payment_waiting( $sub_id ) ) {
+			wc_add_notice( 'Your last renewal payment is still being checked. Please do not pay again.', 'notice' );
+		} else {
+			wc_add_notice( 'Unable to prepare the renewal. Please try again.', 'error' );
+		}
 	} elseif ( $action === 'pause' ) {
 		$ok = MMGWC_Subscriptions::customer_set_status( $sub_id, get_current_user_id(), 'paused' );
 		wc_add_notice( $ok ? 'Subscription paused.' : 'Unable to pause this subscription.', $ok ? 'success' : 'error' );

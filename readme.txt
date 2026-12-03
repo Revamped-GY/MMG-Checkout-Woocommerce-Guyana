@@ -4,7 +4,7 @@ Tags: mmg, guyana, payment gateway, mobile money, woocommerce
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.17.0
+Stable tag: 2.18.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -79,6 +79,14 @@ Yes. Turn on conversion under Settings → Currency. The order is charged in Guy
 Keys and passwords are encrypted in your WordPress database. You can also set them in wp-config.php. They are never written to the logs.
 
 == Changelog ==
+
+= 2.18.0 =
+
+* Subscription renewals can be paid with MMG app approval.
+* While a renewal payment is being checked, the customer is not asked to pay again.
+* With Lock renewal price on, renewals charge the locked price. A one-off coupon no longer lowers it.
+* Send reminder says when no reminder was sent.
+* Security: one-click and automatic updates need a valid Revamped GY release signature.
 
 = 2.17.0 =
 

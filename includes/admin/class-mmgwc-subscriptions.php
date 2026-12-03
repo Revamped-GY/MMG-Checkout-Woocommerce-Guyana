@@ -97,12 +97,15 @@ final class MMGWC_Subscriptions_Admin {
 		$known_notices = array(
 			'settings_saved'  => 'Settings saved.',
 			'reminder_sent'   => 'Reminder sent.',
+			'reminder_waiting' => 'No reminder was sent. The last renewal payment still has no final result. Complete its order if it was paid or cancel it if it was not.',
+			'reminder_failed' => 'The reminder could not be sent. Check the subscriber and the logs.',
 			'due_updated'     => 'Next due date updated.',
 			'select_product'  => 'Select a product first.',
 			'product_saved'   => 'Saved subscription settings to product.',
 		);
 		if ( isset( $known_notices[ $notice_key ] ) ) {
-			echo '<div class="notice notice-success"><p>' . esc_html( $known_notices[ $notice_key ] ) . '</p></div>';
+			$notice_type = in_array( $notice_key, array( 'reminder_waiting', 'reminder_failed' ), true ) ? 'warning' : 'success';
+			echo '<div class="notice notice-' . esc_attr( $notice_type ) . '"><p>' . esc_html( $known_notices[ $notice_key ] ) . '</p></div>';
 		}
 
 		echo '<form method="get" style="margin: 12px 0;">';
@@ -363,11 +366,12 @@ final class MMGWC_Subscriptions_Admin {
 		$id = isset( $_POST['id'] ) ? absint( $_POST['id'] ) : 0;
 		check_admin_referer( 'mmgwc_subs_send_' . $id );
 
-		if ( $id > 0 ) {
-			MMGWC_Subscriptions::send_reminder_now( $id );
+		$notice = 'reminder_sent';
+		if ( $id <= 0 || ! MMGWC_Subscriptions::send_reminder_now( $id ) ) {
+			$notice = MMGWC_Subscriptions::is_renewal_payment_waiting( $id ) ? 'reminder_waiting' : 'reminder_failed';
 		}
 
-		wp_safe_redirect( admin_url( 'admin.php?page=mmgwc-subscriptions&mmgwc_notice=reminder_sent' ) );
+		wp_safe_redirect( admin_url( 'admin.php?page=mmgwc-subscriptions&mmgwc_notice=' . $notice ) );
 		exit;
 	}
 
@@ -510,7 +514,7 @@ final class MMGWC_Subscriptions_Admin {
 		woocommerce_wp_checkbox( array(
 			'id'          => MMGWC_META_SUBSCRIPTION_LOCK_PRICE,
 			'label'       => 'Lock renewal price',
-			'description' => 'If enabled, renewal orders keep the last paid price.',
+			'description' => 'If enabled, renewal orders keep the price paid when the lock started. Coupons are not counted.',
 		) );
 
 		echo '</div></div>';

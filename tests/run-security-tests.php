@@ -133,10 +133,10 @@ final class Security_Test_Database {
 	public function insert( string $table, array $fields ): void { $this->inserts[] = $fields; }
 }
 $wpdb = new Security_Test_Database();
-$wpdb->rows = array( (object) array( 'id' => 9, 'user_id' => 5, 'email' => 'owner@example.com', 'product_id' => 3 ) );
+$wpdb->rows = array( (object) array( 'id' => 9, 'user_id' => 5, 'email' => 'owner@example.com', 'product_id' => 3, 'lock_price' => 0, 'locked_unit_price' => null ) );
 $upsert = new ReflectionMethod( MMGWC_Subscriptions::class, 'upsert_subscription' );
 $upsert->setAccessible( true );
-$purchase = array( 'user_id' => 666, 'email' => 'owner@example.com', 'product_id' => 3 );
+$purchase = array( 'user_id' => 666, 'email' => 'owner@example.com', 'product_id' => 3, 'lock_price' => 0, 'locked_unit_price' => null );
 $upsert->invoke( null, $purchase );
 security_check( $wpdb->updates === array() && count( $wpdb->inserts ) === 1, 'Another account using the same email address gets its own subscription.' );
 $upsert->invoke( null, array( 'user_id' => 0 ) + $purchase );
@@ -145,11 +145,14 @@ $upsert->invoke( null, array( 'user_id' => 5 ) + $purchase );
 security_check( count( $wpdb->updates ) === 1 && $wpdb->updates[0][1] === array( 'id' => 9 ), 'The owner updates the subscription.' );
 $upsert->invoke( null, array( 'user_id' => 0, 'subscription_id' => 9 ) + $purchase );
 security_check( count( $wpdb->updates ) === 2 && $wpdb->updates[1][0]['user_id'] === 5, 'A paid renewal link updates its own subscription and keeps the owner.' );
-$wpdb->rows = array( (object) array( 'id' => 12, 'user_id' => 0, 'email' => 'guest@example.com', 'product_id' => 3 ) );
-$upsert->invoke( null, array( 'user_id' => 666, 'email' => 'guest@example.com', 'product_id' => 3 ) );
+$wpdb->rows = array( (object) array( 'id' => 12, 'user_id' => 0, 'email' => 'guest@example.com', 'product_id' => 3, 'lock_price' => 0, 'locked_unit_price' => null ) );
+$upsert->invoke( null, array( 'user_id' => 666, 'email' => 'guest@example.com', 'product_id' => 3, 'lock_price' => 0, 'locked_unit_price' => null ) );
 security_check( count( $wpdb->updates ) === 2 && count( $wpdb->inserts ) === 3, 'An account cannot take over a guest subscription by typing its email address.' );
-$upsert->invoke( null, array( 'user_id' => 0, 'email' => 'guest@example.com', 'product_id' => 3 ) );
+$upsert->invoke( null, array( 'user_id' => 0, 'email' => 'guest@example.com', 'product_id' => 3, 'lock_price' => 0, 'locked_unit_price' => null ) );
 security_check( count( $wpdb->updates ) === 3 && $wpdb->updates[2][1] === array( 'id' => 12 ), 'A guest who buys again updates the guest subscription.' );
+$wpdb->rows = array( (object) array( 'id' => 15, 'user_id' => 5, 'email' => 'owner@example.com', 'product_id' => 3, 'lock_price' => 1, 'locked_unit_price' => '80.00000000' ) );
+$upsert->invoke( null, array( 'subscription_id' => 15, 'locked_unit_price' => 100 ) + $purchase );
+security_check( count( $wpdb->updates ) === 4 && ! isset( $wpdb->updates[3][0]['lock_price'] ) && ! isset( $wpdb->updates[3][0]['locked_unit_price'] ), 'A paid renewal keeps the price that was locked for the subscription.' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "{$failures} of {$tests} security tests failed.\n" );
