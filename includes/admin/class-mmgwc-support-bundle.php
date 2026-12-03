@@ -23,36 +23,32 @@ final class MMGWC_Support_Bundle {
 
 		$download_url = admin_url( 'admin-post.php' );
 		echo '<div class="wrap mmgwc-wrap">';
-		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
-			MMGWC_Admin_UI::brandbar( 'Support Bundle' );
-		}
-		echo '<p>Generate a zipped support bundle you can share with Revamped GY support. Sensitive values are redacted automatically.</p>';
+		MMGWC_Admin_UI::brandbar( 'Support bundle', array(
+			'lead' => 'A ZIP file to send to Revamped GY support. Keys, passwords and customer names and emails are removed before it is made.',
+		) );
 
-		echo '<form method="post" action="' . esc_url( $download_url ) . '">';
+		echo '<form method="post" action="' . esc_url( $download_url ) . '" class="mmgwc-stack mmgwc-narrow">';
 		echo '<input type="hidden" name="action" value="mmgwc_support_bundle_download" />';
 		wp_nonce_field( self::NONCE_ACTION, '_mmgwc_nonce' );
 
-		echo '<table class="form-table" role="presentation">';
-		echo '<tr><th scope="row">Include</th><td>';
-		echo '<label style="display:block;margin:4px 0"><input type="checkbox" name="include_diagnostics" value="1" checked> Diagnostics</label>';
-		echo '<label style="display:block;margin:4px 0"><input type="checkbox" name="include_settings" value="1" checked> Settings snapshot (redacted)</label>';
-		echo '<label style="display:block;margin:4px 0"><input type="checkbox" name="include_logs" value="1" checked> Recent logs (redacted)</label>';
-		echo '<label style="display:block;margin:4px 0"><input type="checkbox" name="include_order" value="1"> A specific order</label>';
-		echo '</td></tr>';
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>What to include</h2></div></div>';
+		$parts = array(
+			array( 'include_diagnostics', true, 'Diagnostics', 'Versions, server checks and whether the account details are complete.' ),
+			array( 'include_settings', true, 'Settings', 'MMG Checkout settings with secret values removed.' ),
+			array( 'include_logs', true, 'Recent logs', 'The latest MMG Checkout log lines with secret values removed.' ),
+			array( 'include_order', false, 'One order', 'Payment details and MMG records for one order, without the customer\'s name or email.' ),
+		);
+		foreach ( $parts as $part ) {
+			echo '<label class="mmgwc-checkline"><input type="checkbox" id="mmgwc-bundle-' . esc_attr( $part[0] ) . '" name="' . esc_attr( $part[0] ) . '" value="1"' . ( $part[1] ? ' checked' : '' ) . '><span><strong>' . esc_html( $part[2] ) . '</strong>' . esc_html( $part[3] ) . '</span></label>';
+		}
+		echo '<div class="mmgwc-field" data-mmgwc-when="mmgwc-bundle-include_order=1"><label class="mmgwc-label" for="mmgwc-bundle-order-id">Order ID</label>';
+		echo '<input type="number" id="mmgwc-bundle-order-id" name="order_id" min="1" step="1" inputmode="numeric" />';
+		echo '<p class="mmgwc-hint">The number after <code>post=</code> or <code>id=</code> in the address of the order page.</p></div>';
+		echo '</section>';
 
-		echo '<tr><th scope="row">Order ID (optional)</th><td>';
-		echo '<input type="number" name="order_id" min="1" step="1" class="regular-text" placeholder="e.g. 1234" />';
-		echo '<p class="description">If selected, the bundle will include a payment-focused order summary and MMG metadata. Customer name and email are excluded.</p>';
-		echo '</td></tr>';
-
-		echo '</table>';
-
-		submit_button( 'Download Support Bundle (.zip)' );
+		echo '<div class="mmgwc-form-actions"><button type="submit" class="button button-primary"><span class="dashicons dashicons-download" aria-hidden="true"></span>Download support bundle</button></div>';
+		echo '<p class="mmgwc-hint">For a problem with one payment, include the order and a screenshot of the transaction in the MMG merchant portal.</p>';
 		echo '</form>';
-
-		echo '<hr>';
-		echo '<h2>Tip</h2>';
-		echo '<p>If you are troubleshooting a single payment issue, include the Order ID. Also take a screenshot of the MMG dashboard transaction page for faster support.</p>';
 		echo '</div>';
 	}
 

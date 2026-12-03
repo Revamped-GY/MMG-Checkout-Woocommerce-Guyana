@@ -39,66 +39,64 @@ final class MMGWC_Exports {
 		}
 
 		$action = admin_url( 'admin-post.php' );
+		$filters = array(
+			'date_from'      => $date_from,
+			'date_to'        => $date_to,
+			'status'         => $status,
+			'product_id'     => (string) $product_id,
+			'customer_email' => (string) $customer_email,
+			'customer_id'    => (string) $customer_id,
+		);
 
 		echo '<div class="wrap mmgwc-wrap">';
-		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
-			MMGWC_Admin_UI::brandbar( 'Exports' );
-		}
-		echo '<p>Download CSV exports for MMG Checkout orders for accounting and reconciliation.</p>';
+		MMGWC_Admin_UI::brandbar( 'Exports', array(
+			'lead' => 'CSV files of MMG Checkout orders for accounting and reconciliation.',
+		) );
 
-		echo '<form method="get" action="' . esc_url( admin_url( 'admin.php' ) ) . '" style="margin-bottom:16px;">';
+		echo '<div class="mmgwc-stack mmgwc-narrow">';
+		echo '<form method="get" action="' . esc_url( admin_url( 'admin.php' ) ) . '" id="mmgwc-export-filters" class="mmgwc-card">';
+		echo '<div class="mmgwc-card-head"><div><h2>Which orders</h2><p>Both files use these filters. Leave a field empty to include everything.</p></div></div>';
 		echo '<input type="hidden" name="page" value="mmgwc-exports">';
-		echo '<table class="form-table" role="presentation">';
-		echo '<tr><th scope="row"><label for="mmgwc_date_from">From</label></th><td><input type="date" id="mmgwc_date_from" name="date_from" value="' . esc_attr( $date_from ) . '"></td></tr>';
-		echo '<tr><th scope="row"><label for="mmgwc_date_to">To</label></th><td><input type="date" id="mmgwc_date_to" name="date_to" value="' . esc_attr( $date_to ) . '"></td></tr>';
-
-		echo '<tr><th scope="row"><label for="mmgwc_status">Status</label></th><td><select id="mmgwc_status" name="status">';
+		echo '<div class="mmgwc-grid">';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc_date_from">From</label><input type="date" id="mmgwc_date_from" name="date_from" value="' . esc_attr( $date_from ) . '"></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc_date_to">To</label><input type="date" id="mmgwc_date_to" name="date_to" value="' . esc_attr( $date_to ) . '"></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc_status">Order status</label><select id="mmgwc_status" name="status">';
 		foreach ( $status_options as $k => $v ) {
 			echo '<option value="' . esc_attr( (string) $k ) . '" ' . selected( $status, (string) $k, false ) . '>' . esc_html( (string) $v ) . '</option>';
 		}
-		echo '</select></td></tr>';
-
-		echo '<tr><th scope="row"><label for="mmgwc_product_id">Product ID</label></th><td><input type="number" min="0" step="1" id="mmgwc_product_id" name="product_id" value="' . esc_attr( (string) $product_id ) . '" placeholder="0">';
-		echo '<p class="description">Optional. Export only orders that include this product (or variation) ID.</p></td></tr>';
-
-		echo '<tr><th scope="row"><label for="mmgwc_customer_email">Customer email</label></th><td><input type="email" id="mmgwc_customer_email" name="customer_email" value="' . esc_attr( (string) $customer_email ) . '" placeholder="customer@example.com">';
-		echo '<p class="description">Optional. Export only orders for this billing email.</p></td></tr>';
-
-		echo '<tr><th scope="row"><label for="mmgwc_customer_id">Customer user ID</label></th><td><input type="number" min="0" step="1" id="mmgwc_customer_id" name="customer_id" value="' . esc_attr( (string) $customer_id ) . '" placeholder="0">';
-		echo '<p class="description">Optional. Export only orders for this WooCommerce customer user ID.</p></td></tr>';
-
-		echo '</table>';
-		submit_button( 'Apply filters', 'secondary', 'submit', false );
+		echo '</select><p class="mmgwc-hint">Detailed file only.</p></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc_product_id">Product ID</label><input type="number" min="0" step="1" id="mmgwc_product_id" name="product_id" value="' . esc_attr( $product_id > 0 ? (string) $product_id : '' ) . '"><p class="mmgwc-hint">Orders that include this product or variation.</p></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc_customer_email">Customer email</label><input type="email" id="mmgwc_customer_email" name="customer_email" value="' . esc_attr( (string) $customer_email ) . '"><p class="mmgwc-hint">The billing email on the order.</p></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc_customer_id">Customer account ID</label><input type="number" min="0" step="1" id="mmgwc_customer_id" name="customer_id" value="' . esc_attr( $customer_id > 0 ? (string) $customer_id : '' ) . '"></div>';
+		echo '</div>';
+		// Without JavaScript the download forms use the filters last applied here.
+		echo '<div class="mmgwc-form-actions" data-mmgwc-nojs><button type="submit" class="button">Apply filters</button></div>';
 		echo '</form>';
 
-		echo '<hr>';
+		$hidden = static function ( array $fields ): void {
+			foreach ( $fields as $name => $value ) {
+				echo '<input type="hidden" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '">';
+			}
+		};
 
-		echo '<h2>Detailed CSV</h2>';
-		echo '<form method="post" action="' . esc_url( $action ) . '">';
+		echo '<div class="mmgwc-columns is-even">';
+		echo '<form method="post" action="' . esc_url( $action ) . '" class="mmgwc-card" data-mmgwc-filters="mmgwc-export-filters">';
+		echo '<div class="mmgwc-card-head"><div><h2>Every order</h2><p>One line for each order, with store and MMG totals, the exchange rate, its date and any rounding difference.</p></div></div>';
 		echo '<input type="hidden" name="action" value="mmgwc_export_csv">';
 		wp_nonce_field( 'mmgwc_export_csv', 'mmgwc_nonce' );
-		echo '<input type="hidden" name="date_from" value="' . esc_attr( $date_from ) . '">';
-		echo '<input type="hidden" name="date_to" value="' . esc_attr( $date_to ) . '">';
-		echo '<input type="hidden" name="status" value="' . esc_attr( $status ) . '">';
-		echo '<input type="hidden" name="product_id" value="' . esc_attr( (string) $product_id ) . '">';
-		echo '<input type="hidden" name="customer_email" value="' . esc_attr( (string) $customer_email ) . '">';
-		echo '<input type="hidden" name="customer_id" value="' . esc_attr( (string) $customer_id ) . '">';
-		echo '<p><button type="submit" class="button button-primary">Download detailed CSV</button></p>';
-		echo '<p class="description">Columns include store totals, MMG totals, FX rate, FX date and rounding delta.</p>';
+		$hidden( $filters );
+		echo '<button type="submit" class="button button-primary"><span class="dashicons dashicons-download" aria-hidden="true"></span>Download detailed CSV</button>';
 		echo '</form>';
 
-		echo '<h2 style="margin-top:24px;">Monthly summary CSV</h2>';
-		echo '<form method="post" action="' . esc_url( $action ) . '">';
+		echo '<form method="post" action="' . esc_url( $action ) . '" class="mmgwc-card" data-mmgwc-filters="mmgwc-export-filters">';
+		echo '<div class="mmgwc-card-head"><div><h2>Monthly summary</h2><p>One line for each month, with totals, order counts and the share of orders paid.</p></div></div>';
 		echo '<input type="hidden" name="action" value="mmgwc_export_monthly_summary_csv">';
 		wp_nonce_field( 'mmgwc_export_monthly_summary_csv', 'mmgwc_nonce' );
-		echo '<input type="hidden" name="date_from" value="' . esc_attr( $date_from ) . '">';
-		echo '<input type="hidden" name="date_to" value="' . esc_attr( $date_to ) . '">';
-		echo '<input type="hidden" name="product_id" value="' . esc_attr( (string) $product_id ) . '">';
-		echo '<input type="hidden" name="customer_email" value="' . esc_attr( (string) $customer_email ) . '">';
-		echo '<input type="hidden" name="customer_id" value="' . esc_attr( (string) $customer_id ) . '">';
-		echo '<p><button type="submit" class="button">Download monthly summary CSV</button></p>';
-		echo '<p class="description">Monthly totals, counts and success rate (based on paid order statuses).</p>';
+		unset( $filters['status'] );
+		$hidden( $filters );
+		echo '<button type="submit" class="button"><span class="dashicons dashicons-download" aria-hidden="true"></span>Download monthly summary</button>';
 		echo '</form>';
+		echo '</div></div>';
 
 		echo '</div>';
 	}

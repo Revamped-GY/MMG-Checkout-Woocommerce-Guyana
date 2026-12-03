@@ -29,170 +29,49 @@ final class MMGWC_Menu {
 			56
 		);
 
-		// Overview entry.
-		add_submenu_page(
-			'mmgwc',
-			'MMG Checkout',
-			'Overview',
-			self::CAP,
-			'mmgwc',
-			array( __CLASS__, 'render_overview' )
+		// Daily work first, then reports, then set-up and tools.
+		$pages = array(
+			array( '', 'Overview', 'mmgwc', array( __CLASS__, 'render_overview' ), self::CAP ),
+			array( 'payment_requests', 'Payment requests', 'mmgwc-payment-requests', array( 'MMGWC_Payment_Requests', 'render_list' ) ),
+			array( 'payment_requests', 'Create payment request', 'mmgwc-payment-request-create', array( 'MMGWC_Payment_Requests', 'render_create' ) ),
+			array( 'qr_payments', 'QR payments', 'mmgwc-qr-payments', array( 'MMGWC_QR_Payments_Admin', 'render' ) ),
+			array( 'subscriptions', 'Subscriptions', 'mmgwc-subscriptions', array( 'MMGWC_Subscriptions_Admin', 'render_page' ) ),
+			array( 'analytics', 'Analytics', 'mmgwc-analytics', array( 'MMGWC_Analytics', 'render_page' ) ),
+			array( 'exports', 'Exports', 'mmgwc-exports', array( 'MMGWC_Exports', 'render_page' ) ),
+			array( 'settings', 'Settings', 'mmgwc-settings', array( 'MMGWC_Settings_Page', 'render' ) ),
+			array( 'importer', 'Importer', 'mmgwc-import', array( 'MMGWC_Importer', 'render_page' ) ),
+			array( 'diagnostics', 'Diagnostics', 'mmgwc-diagnostics', array( 'MMGWC_Diagnostics', 'render_page' ) ),
+			array( 'logs', 'Logs', 'mmgwc-logs', array( __CLASS__, 'render_logs' ) ),
+			array( 'support_bundle', 'Support bundle', 'mmgwc-support-bundle', array( 'MMGWC_Support_Bundle', 'render_page' ) ),
+			array( 'features_manager', 'Features', 'mmgwc-features', array( 'MMGWC_Feature_Manager', 'render_page' ) ),
+			array( 'role_manager', 'Staff access', 'mmgwc-roles', array( 'MMGWC_Role_Manager', 'render_page' ) ),
+			array( 'help', 'Help', 'mmgwc-help', array( __CLASS__, 'render_help' ) ),
 		);
-
-		add_submenu_page(
-			'mmgwc',
-			'MMG Checkout Settings',
-			'Settings',
-			MMGWC_Features::cap_for( 'settings' ),
-			'mmgwc-settings',
-			array( 'MMGWC_Settings_Page', 'render' )
-		);
-
-		if ( MMGWC_Features::is_enabled( 'importer' ) ) {
-			add_submenu_page(
-			'mmgwc',
-			'MMG Checkout Importer',
-			'Importer',
-			MMGWC_Features::cap_for( 'importer' ),
-			'mmgwc-import',
-			array( 'MMGWC_Importer', 'render_page' )
-			);
+		foreach ( $pages as $page ) {
+			if ( $page[0] !== '' && $page[0] !== 'settings' && ! MMGWC_Features::is_enabled( $page[0] ) ) {
+				continue;
+			}
+			$cap = $page[4] ?? MMGWC_Features::cap_for( $page[0] );
+			$title = $page[2] === 'mmgwc' ? 'MMG Checkout' : $page[1] . ' ‹ MMG Checkout';
+			add_submenu_page( 'mmgwc', $title, $page[1], $cap, $page[2], $page[3] );
 		}
 
-		
-		if ( MMGWC_Features::is_enabled( 'exports' ) ) {
-			add_submenu_page(
-			'mmgwc',
-			'MMG Checkout Exports',
-			'Exports',
-			MMGWC_Features::cap_for( 'exports' ),
-			'mmgwc-exports',
-			array( 'MMGWC_Exports', 'render_page' )
-			);
-		}
+		// Creating a request starts from the Payment requests page, so it has no menu entry of its own.
+		// WordPress checks page access against the menu, so the entry is removed only once that check has passed.
+		add_action( 'admin_head', array( __CLASS__, 'hide_create_entry' ) );
+		add_filter( 'submenu_file', array( __CLASS__, 'highlight_parent_entry' ) );
+	}
 
-		if ( MMGWC_Features::is_enabled( 'analytics' ) ) {
-			add_submenu_page(
-			'mmgwc',
-			'MMG Checkout Analytics',
-			'Analytics',
-			MMGWC_Features::cap_for( 'analytics' ),
-			'mmgwc-analytics',
-			array( 'MMGWC_Analytics', 'render_page' )
-			);
-		}
+	public static function hide_create_entry(): void {
+		remove_submenu_page( 'mmgwc', 'mmgwc-payment-request-create' );
+	}
 
-		if ( MMGWC_Features::is_enabled( 'payment_requests' ) ) {
-			add_submenu_page(
-			'mmgwc',
-			'MMG Checkout Payment Requests',
-			'Payment Requests',
-			MMGWC_Features::cap_for( 'payment_requests' ),
-			'mmgwc-payment-requests',
-			array( 'MMGWC_Payment_Requests', 'render_list' )
-			);
-
-			add_submenu_page(
-			'mmgwc',
-			'Create Payment Request',
-			'Create Request',
-			MMGWC_Features::cap_for( 'payment_requests' ),
-			'mmgwc-payment-request-create',
-			array( 'MMGWC_Payment_Requests', 'render_create' )
-			);
-		}
-
-		if ( MMGWC_Features::is_enabled( 'qr_payments' ) ) {
-			add_submenu_page(
-				'mmgwc',
-				'MMG Checkout QR Payments',
-				'QR Payments',
-				MMGWC_Features::cap_for( 'qr_payments' ),
-				'mmgwc-qr-payments',
-				array( 'MMGWC_QR_Payments_Admin', 'render' )
-			);
-		}
-
-
-		if ( MMGWC_Features::is_enabled( 'subscriptions' ) ) {
-			add_submenu_page(
-				'mmgwc',
-				'MMG Checkout Subscriptions',
-				'Subscriptions',
-				MMGWC_Features::cap_for( 'subscriptions' ),
-				'mmgwc-subscriptions',
-				array( 'MMGWC_Subscriptions_Admin', 'render_page' )
-			);
-		}
-
-
-		
-
-		if ( MMGWC_Features::is_enabled( 'diagnostics' ) ) {
-			add_submenu_page(
-				'mmgwc',
-				'MMG Checkout Diagnostics',
-				'Diagnostics',
-				MMGWC_Features::cap_for( 'diagnostics' ),
-				'mmgwc-diagnostics',
-				array( 'MMGWC_Diagnostics', 'render_page' )
-			);
-		}
-
-		if ( MMGWC_Features::is_enabled( 'support_bundle' ) ) {
-			add_submenu_page(
-			'mmgwc',
-			'MMG Checkout Support Bundle',
-			'Support Bundle',
-			MMGWC_Features::cap_for( 'support_bundle' ),
-			'mmgwc-support-bundle',
-			array( 'MMGWC_Support_Bundle', 'render_page' )
-			);
-		}
-
-		if ( MMGWC_Features::is_enabled( 'features_manager' ) ) {
-			add_submenu_page(
-				'mmgwc',
-				'MMG Checkout Features',
-				'Features Manager',
-				MMGWC_Features::cap_for( 'features_manager' ),
-				'mmgwc-features',
-				array( 'MMGWC_Feature_Manager', 'render_page' )
-			);
-		}
-
-		if ( MMGWC_Features::is_enabled( 'role_manager' ) ) {
-			add_submenu_page(
-				'mmgwc',
-				'MMG Checkout Role Manager',
-				'Role Manager',
-				MMGWC_Features::cap_for( 'role_manager' ),
-				'mmgwc-roles',
-				array( 'MMGWC_Role_Manager', 'render_page' )
-			);
-		}
-
-		if ( MMGWC_Features::is_enabled( 'logs' ) ) {
-			add_submenu_page(
-			'mmgwc',
-			'MMG Checkout Logs',
-			'Logs',
-			MMGWC_Features::cap_for( 'logs' ),
-			'mmgwc-logs',
-			array( __CLASS__, 'render_logs' )
-			);
-		}
-
-		if ( MMGWC_Features::is_enabled( 'help' ) ) {
-			add_submenu_page(
-			'mmgwc',
-			'MMG Checkout Help',
-			'Help',
-			MMGWC_Features::cap_for( 'help' ),
-			'mmgwc-help',
-			array( __CLASS__, 'render_help' )
-			);
-		}
+	/**
+	 * Keep "Payment requests" highlighted while a request is being created.
+	 */
+	public static function highlight_parent_entry( $submenu_file ) {
+		global $plugin_page;
+		return $plugin_page === 'mmgwc-payment-request-create' ? 'mmgwc-payment-requests' : $submenu_file;
 	}
 
 	public static function render_overview(): void {
@@ -200,98 +79,115 @@ final class MMGWC_Menu {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'mmg-checkout-woocommerce' ) );
 		}
 
-		$settings = MMGWC_Settings::get_all();
-		$enabled  = ( $settings['enabled'] ?? 'no' ) === 'yes';
-		$mode     = $settings['mode'] ?? 'sandbox';
+		$can_requests = self::can_open( 'payment_requests' );
+		$actions = array();
+		if ( $can_requests ) {
+			$actions[] = array( 'label' => 'Create payment request', 'url' => admin_url( 'admin.php?page=mmgwc-payment-request-create' ), 'primary' => true, 'icon' => 'dashicons-plus-alt2' );
+		}
 
 		echo '<div class="wrap mmgwc-wrap">';
-		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
-			MMGWC_Admin_UI::brandbar( 'Overview' );
-		}
-
-		echo '<p>MMG Checkout adds MMG Merchant Checkout to WooCommerce, including payment requests, subscriptions, exports, diagnostics, and order tools.</p>';
-
-		echo '<p><strong>Status:</strong> ' . ( $enabled ? '<span style="color:#116b34">Enabled</span>' : '<span style="color:#b32d2e">Disabled</span>' ) . '</p>';
-		echo '<p><strong>Mode:</strong> ' . esc_html( ucfirst( (string) $mode ) ) . '</p>';
-
-		echo '<h2>Quick Start</h2>';
-		echo '<ol style="max-width:900px">';
-		echo '<li>Request your <strong>Sandbox</strong> (UAT) MMG credential package from MMG Merchant Services. Copy the callback URL from <strong>Diagnostics</strong> and include it in your request. MMG will send a zip named <strong>MMG Checkout UAT (#######)</strong>.</li>';
-		echo '<li>Install this plugin, then open <strong>Importer</strong> and upload the UAT zip, or upload setup.cfg plus the public and private keys separately.</li>';
-		echo '<li>Enable <strong>MMG Checkout</strong> in WooCommerce → Settings → Payments and keep the plugin mode set to <strong>Sandbox</strong>.</li>';
-		echo '<li>Run your tests and confirm: redirect to MMG, return to your site, order status updates, emails sent, and MMG IDs saved on the order.</li>';
-		echo '<li>Record a short screen video showing a successful Sandbox payment and send it to the MMG Merchant Services contact who issued your Sandbox package.</li>';
-		echo '</ol>';
-
-		echo '<h2>Go Live Checklist</h2>';
-		echo '<ul style="max-width:900px;list-style:disc;padding-left:18px">';
-		echo '<li>When the store is ready for production, import its <strong>Live</strong> Merchant Checkout credential package.</li>';
-		echo '<li>Import the <strong>Live</strong> zip in <strong>Importer</strong> (do not reuse Sandbox keys).</li>';
-		echo '<li>Switch the plugin mode to <strong>Live</strong> in Settings.</li>';
-		echo '<li>If MMG asks for a response or callback URL, copy it from <strong>Diagnostics</strong> and include it in your email request to MMG Merchant Services. They will configure it on their side.</li>';
-		echo '<li>Run a small live test payment and confirm: order status updates, customer email sent, and MMG IDs saved on the order.</li>';
-		echo '</ul>';
-
-		echo '<h2>Quick Links</h2>';
-		echo '<p>';
+		MMGWC_Admin_UI::brandbar( 'Overview', array( 'lead' => 'MMG payments, requests and tools for this store.', 'actions' => $actions ) );
 
 		if ( MMGWC_Features::user_can( 'settings' ) ) {
-			echo '<a class="button button-primary" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-settings' ) ) . '">Settings</a> ';
-		}
-		if ( MMGWC_Features::is_enabled( 'importer' ) && MMGWC_Features::user_can( 'importer' ) ) {
-			echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-import' ) ) . '">Importer</a> ';
-		}
-		if ( MMGWC_Features::is_enabled( 'diagnostics' ) && MMGWC_Features::user_can( 'diagnostics' ) ) {
-			echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-diagnostics' ) ) . '">Diagnostics</a> ';
-		}
-		if ( MMGWC_Features::is_enabled( 'payment_requests' ) && MMGWC_Features::user_can( 'payment_requests' ) ) {
-			echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-payment-requests' ) ) . '">Payment Requests</a> ';
-			echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-payment-request-create' ) ) . '">Create Request</a> ';
-		}
-		if ( MMGWC_Features::is_enabled( 'subscriptions' ) && MMGWC_Features::user_can( 'subscriptions' ) ) {
-			echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-subscriptions' ) ) . '">Subscriptions</a> ';
-		}
-		if ( MMGWC_Features::is_enabled( 'exports' ) && MMGWC_Features::user_can( 'exports' ) ) {
-			echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-exports' ) ) . '">Exports</a> ';
-		}
-		if ( MMGWC_Features::is_enabled( 'analytics' ) && MMGWC_Features::user_can( 'analytics' ) ) {
-			echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-analytics' ) ) . '">Analytics</a> ';
-		}
-				if ( MMGWC_Features::is_enabled( 'qr_payments' ) && MMGWC_Features::user_can( 'qr_payments' ) ) {
-			echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-qr-payments' ) ) . '">QR Payments</a> ';
+			MMGWC_Settings_Page::render_status_card();
 		}
 
-		if ( MMGWC_Features::is_enabled( 'support_bundle' ) && MMGWC_Features::user_can( 'support_bundle' ) ) {
-			echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-support-bundle' ) ) . '">Support Bundle</a> ';
+		self::render_overview_stats();
+
+		echo '<div class="mmgwc-columns">';
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Set up MMG</h2><p>From test account to live payments.</p></div></div>';
+		echo '<ol class="mmgwc-steps">';
+		echo '<li>Ask MMG Merchant Services for your <strong>Sandbox</strong> (test) account files. Include the response URL shown in <strong>Settings</strong>, under Payments.</li>';
+		echo '<li>Upload the ZIP file MMG sends you in <strong>Settings</strong>, under MMG account.</li>';
+		echo '<li>Keep the payment mode on <strong>Test</strong>, turn on <strong>Accept MMG payments</strong> and place a test order. Check that the order updates and that the MMG IDs are saved on it.</li>';
+		echo '<li>Send MMG a short screen recording of a successful test payment. MMG then sends your <strong>Live</strong> account files.</li>';
+		echo '<li>Upload the Live files, switch the payment mode to <strong>Live</strong> and make one small real payment.</li>';
+		echo '</ol></section>';
+
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>When a payment is stuck</h2><p>Work through these in order.</p></div></div>';
+		echo '<ol class="mmgwc-steps">';
+		echo '<li>Find the WooCommerce order number and the MMG transaction ID.</li>';
+		echo '<li>Open the order and choose <strong>Verify payment</strong>. It asks MMG for the result and updates the order.</li>';
+		echo '<li>Look in <strong>Logs</strong> for errors about that order.</li>';
+		echo '<li>Still stuck? Download a <strong>Support bundle</strong> and send it to Revamped GY.</li>';
+		echo '</ol></section>';
+		echo '</div>';
+
+		$tools = array(
+			'payment_requests' => array( 'mmgwc-payment-requests', 'dashicons-email-alt', 'Payment requests', 'Send customers a link to pay an invoice.' ),
+			'qr_payments'      => array( 'mmgwc-qr-payments', 'dashicons-smartphone', 'QR payments', 'Payment links and QR codes for set amounts or products.' ),
+			'subscriptions'    => array( 'mmgwc-subscriptions', 'dashicons-update', 'Subscriptions', 'Renewal reminders and subscriber records.' ),
+			'analytics'        => array( 'mmgwc-analytics', 'dashicons-chart-bar', 'Analytics', 'MMG orders and totals for the last 7 and 30 days.' ),
+			'exports'          => array( 'mmgwc-exports', 'dashicons-media-spreadsheet', 'Exports', 'CSV files for accounts and reconciliation.' ),
+			'settings'         => array( 'mmgwc-settings', 'dashicons-admin-settings', 'Settings', 'MMG account, checkout page, currency and logs.' ),
+			'diagnostics'      => array( 'mmgwc-diagnostics', 'dashicons-heart', 'Diagnostics', 'Server checks, response URLs and exchange rates.' ),
+			'logs'             => array( 'mmgwc-logs', 'dashicons-list-view', 'Logs', 'The latest events MMG Checkout recorded.' ),
+			'support_bundle'   => array( 'mmgwc-support-bundle', 'dashicons-sos', 'Support bundle', 'A ZIP file for support, with keys removed.' ),
+			'role_manager'     => array( 'mmgwc-roles', 'dashicons-groups', 'Staff access', 'Choose which staff roles see each page.' ),
+		);
+		$links = '';
+		foreach ( $tools as $feature => $tool ) {
+			if ( ! self::can_open( $feature ) ) {
+				continue;
+			}
+			$links .= '<li><a href="' . esc_url( admin_url( 'admin.php?page=' . $tool[0] ) ) . '"><span class="dashicons ' . esc_attr( $tool[1] ) . '" aria-hidden="true"></span><strong>' . esc_html( $tool[2] ) . '</strong><span>' . esc_html( $tool[3] ) . '</span></a></li>';
 		}
-		if ( MMGWC_Features::is_enabled( 'features_manager' ) && MMGWC_Features::user_can( 'features_manager' ) ) {
-			echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-features' ) ) . '">Features Manager</a> ';
-		}
-		if ( MMGWC_Features::is_enabled( 'role_manager' ) && MMGWC_Features::user_can( 'role_manager' ) ) {
-			echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-roles' ) ) . '">Role Manager</a> ';
-		}
-		if ( MMGWC_Features::is_enabled( 'help' ) && MMGWC_Features::user_can( 'help' ) ) {
-			echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-help' ) ) . '">Help</a> ';
+		if ( $links !== '' ) {
+			echo '<section class="mmgwc-section" aria-labelledby="mmgwc-tools-heading"><h2 id="mmgwc-tools-heading" class="mmgwc-section-title">Tools</h2><ul class="mmgwc-tools">' . $links . '</ul></section>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
 		}
 
-		echo '</p>';
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Keep your MMG keys safe</h2></div></div>';
+		echo '<ul class="mmgwc-bullets">';
+		echo '<li>Never email your MMG keys or share the ZIP file. Upload it here only.</li>';
+		echo '<li>Give staff only the pages they need in <strong>Staff access</strong>.</li>';
+		echo '<li>Keep WordPress, WooCommerce and MMG Checkout up to date.</li>';
+		echo '</ul></section>';
 
-		echo '<h2>Support Workflow</h2>';
-		echo '<ol style="max-width:900px">';
-		echo '<li>Collect the <strong>WooCommerce Order ID</strong> and the <strong>MMG Transaction ID</strong>.</li>';
-		echo '<li>Check the MMG dashboard for the transaction status.</li>';
-		echo '<li>Open the order in WooCommerce and use <strong>Verify payment</strong>.</li>';
-		echo '<li>If still stuck, check the plugin logs and generate a <strong>Support Bundle</strong>.</li>';
-		echo '</ol>';
+		echo '</div>';
+	}
 
-		echo '<h2>Security Tips</h2>';
-		echo '<ul style="max-width:900px;list-style:disc;padding-left:18px">';
-		echo '<li>Do not email keys or share the MMG zip. Use the Importer and limit admin users.</li>';
-		echo '<li>Consider using wp-config.php constants for production sites to keep secrets out of the database.</li>';
-		echo '<li>Keep WordPress, WooCommerce, and this plugin updated.</li>';
-		echo '</ul>';
+	private static function can_open( string $feature ): bool {
+		return MMGWC_Features::is_enabled( $feature ) && MMGWC_Features::user_can( $feature );
+	}
 
-			echo '</div>';
+	/**
+	 * Counts for the last 30 days, each linking to the page that deals with it.
+	 */
+	private static function render_overview_stats(): void {
+		if ( ! function_exists( 'wc_get_orders' ) ) {
+			return;
+		}
+		$since = '>' . ( time() - 30 * DAY_IN_SECONDS );
+		$count = static function ( array $args ): int {
+			$result = wc_get_orders( array_merge( array( 'limit' => 1, 'paginate' => true, 'return' => 'ids' ), $args ) );
+			return is_object( $result ) && isset( $result->total ) ? (int) $result->total : 0;
+		};
+
+		$tiles = array();
+		$paid = $count( array( 'payment_method' => 'mmg_checkout', 'status' => array( 'processing', 'completed' ), 'date_created' => $since ) );
+		$tiles[] = array( 'Paid with MMG', $paid, 'Orders in the last 30 days', self::can_open( 'analytics' ) ? 'mmgwc-analytics' : '' );
+		$waiting = $count( array( 'payment_method' => 'mmg_checkout', 'status' => array( 'pending', 'on-hold' ), 'date_created' => $since ) );
+		$tiles[] = array( 'Waiting for payment', $waiting, 'Pending or on hold', '' );
+		if ( self::can_open( 'payment_requests' ) ) {
+			$open = $count( array( 'status' => array( 'pending', 'failed' ), 'meta_key' => MMGWC_META_PAYMENT_REQUEST, 'meta_value' => 'yes' ) );
+			$tiles[] = array( 'Unpaid payment requests', $open, 'Pending or failed', 'mmgwc-payment-requests&status=unpaid' );
+		}
+		if ( self::can_open( 'subscriptions' ) && class_exists( 'MMGWC_Subscriptions' ) ) {
+			$counts = MMGWC_Subscriptions::status_counts();
+			$due = (int) ( $counts['due'] ?? 0 ) + (int) ( $counts['overdue'] ?? 0 );
+			$tiles[] = array( 'Renewals due', $due, 'Due or overdue now', 'mmgwc-subscriptions' );
+		}
+
+		echo '<div class="mmgwc-stats">';
+		foreach ( $tiles as $tile ) {
+			$tag = $tile[3] !== '' ? 'a href="' . esc_url( admin_url( 'admin.php?page=' . $tile[3] ) ) . '"' : 'div';
+			echo '<' . $tag . ' class="mmgwc-stat">'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+			echo '<p class="mmgwc-stat-label">' . esc_html( $tile[0] ) . '</p>';
+			echo '<p class="mmgwc-stat-value">' . esc_html( number_format_i18n( $tile[1] ) ) . '</p>';
+			echo '<p class="mmgwc-stat-note">' . esc_html( $tile[2] ) . '</p>';
+			echo '</' . ( $tile[3] !== '' ? 'a' : 'div' ) . '>';
+		}
+		echo '</div>';
 	}
 
 	public static function render_logs(): void {
@@ -300,23 +196,85 @@ final class MMGWC_Menu {
 		}
 
 		$logs_url = admin_url( 'admin.php?page=wc-status&tab=logs' );
+		$problems_only = isset( $_GET['level'] ) && sanitize_key( wp_unslash( $_GET['level'] ) ) === 'problems'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only filter.
 
 		echo '<div class="wrap mmgwc-wrap">';
-		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
-			MMGWC_Admin_UI::brandbar( 'Logs' );
-		}
-		echo '<p>MMG Checkout writes logs using WooCommerce logging. You can view logs at <a href="' . esc_url( $logs_url ) . '">WooCommerce → Status → Logs</a>.</p>';
-		echo '<p><strong>Log source:</strong> <code>' . esc_html( MMGWC_LOG_SOURCE ) . '</code></p>';
+		MMGWC_Admin_UI::brandbar( 'Logs', array(
+			'lead'    => 'The latest events MMG Checkout recorded, newest first.',
+			'actions' => array( array( 'label' => 'All WooCommerce logs', 'url' => $logs_url ) ),
+		) );
 
 		$path = self::latest_log_file();
-		if ( $path !== '' ) {
-			echo '<h2>Latest entries</h2>';
-			echo '<pre class="mmgwc-log" tabindex="0" role="region" aria-label="Latest log entries">' . esc_html( self::tail_file( $path, 200 ) ) . '</pre>';
-		} else {
-			echo '<p>Nothing has been logged yet. Turn on Detailed logs in Settings, make a test payment, then look here again.</p>';
+		$entries = $path !== '' ? array_reverse( self::parse_log( self::tail_file( $path, 200 ) ) ) : array();
+		$problem_levels = array( 'WARNING', 'ERROR', 'CRITICAL', 'ALERT', 'EMERGENCY' );
+		$problem_count = count( array_filter( $entries, static function ( array $entry ) use ( $problem_levels ): bool {
+			return in_array( $entry['level'], $problem_levels, true );
+		} ) );
+		if ( $problems_only ) {
+			$entries = array_values( array_filter( $entries, static function ( array $entry ) use ( $problem_levels ): bool {
+				return in_array( $entry['level'], $problem_levels, true );
+			} ) );
 		}
 
-		echo '</div>';
+		echo '<section class="mmgwc-card is-flush" aria-label="Log entries">';
+		$base = admin_url( 'admin.php?page=mmgwc-logs' );
+		echo '<div class="mmgwc-toolbar"><ul class="mmgwc-segments">';
+		echo '<li><a href="' . esc_url( $base ) . '"' . ( $problems_only ? '' : ' aria-current="page"' ) . '>All</a></li>';
+		echo '<li><a href="' . esc_url( add_query_arg( 'level', 'problems', $base ) ) . '"' . ( $problems_only ? ' aria-current="page"' : '' ) . '>Warnings and errors <span class="mmgwc-count">' . esc_html( (string) $problem_count ) . '</span></a></li>';
+		echo '</ul><span class="mmgwc-toolbar-end">Source: <code>' . esc_html( MMGWC_LOG_SOURCE ) . '</code></span></div>';
+
+		if ( empty( $entries ) ) {
+			if ( $problems_only && $path !== '' ) {
+				MMGWC_Admin_UI::empty_state( 'dashicons-yes-alt', 'No warnings or errors', 'None of the latest entries is a warning or an error.' );
+			} else {
+				$settings_link = MMGWC_Features::user_can( 'settings' ) ? '<a class="button" href="' . esc_url( MMGWC_Settings_Page::url( 'orders' ) ) . '">Open log settings</a>' : '';
+				MMGWC_Admin_UI::empty_state( 'dashicons-list-view', 'Nothing logged yet', 'Turn on detailed logs in Settings, make a test payment, then look here again.', $settings_link );
+			}
+		} else {
+			$tones = array( 'DEBUG' => 'neutral', 'INFO' => 'info', 'NOTICE' => 'info', 'WARNING' => 'warn' );
+			echo '<div class="mmgwc-table-scroll"><table class="mmgwc-table is-stack"><thead><tr><th scope="col" class="is-shrink">Time</th><th scope="col" class="is-shrink">Level</th><th scope="col">Event</th></tr></thead><tbody>';
+			foreach ( $entries as $entry ) {
+				$time = $entry['time'] !== '' ? strtotime( $entry['time'] ) : false;
+				echo '<tr>';
+				echo '<td class="mmgwc-log-time" data-label="Time">' . esc_html( $time ? wp_date( 'j M Y, g:i:s a', $time ) : $entry['time'] ) . '</td>';
+				echo '<td data-label="Level">' . MMGWC_Admin_UI::badge( ucfirst( strtolower( $entry['level'] ) ), $tones[ $entry['level'] ] ?? 'bad' ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- badge() escapes.
+				echo '<td data-label="Event"><div class="mmgwc-log-message">' . esc_html( $entry['message'] ) . '</div>';
+				if ( $entry['context'] !== '' ) {
+					echo '<details class="mmgwc-log-context"><summary>Details</summary><pre>' . esc_html( $entry['context'] ) . '</pre></details>';
+				}
+				echo '</td></tr>';
+			}
+			echo '</tbody></table></div>';
+			echo '<div class="mmgwc-table-foot"><span>' . esc_html( sprintf( 'Showing %d of the latest 200 lines.', count( $entries ) ) ) . '</span></div>';
+		}
+		echo '</section></div>';
+	}
+
+	/**
+	 * Split WooCommerce log text into entries. Lines without a time stamp belong to the entry above.
+	 *
+	 * @return array<int,array{time:string,level:string,message:string,context:string}>
+	 */
+	private static function parse_log( string $text ): array {
+		$entries = array();
+		foreach ( preg_split( '/\R/', $text ) as $line ) {
+			if ( preg_match( '/^(\d{4}-\d{2}-\d{2}T\S+)\s+(DEBUG|INFO|NOTICE|WARNING|ERROR|CRITICAL|ALERT|EMERGENCY)\s+(.*)$/', $line, $m ) ) {
+				$parts = explode( ' CONTEXT: ', $m[3], 2 );
+				$entries[] = array( 'time' => $m[1], 'level' => $m[2], 'message' => $parts[0], 'context' => self::pretty_context( $parts[1] ?? '' ) );
+			} elseif ( trim( $line ) !== '' && ! empty( $entries ) ) {
+				$entries[ count( $entries ) - 1 ]['context'] .= ( $entries[ count( $entries ) - 1 ]['context'] === '' ? '' : "\n" ) . $line;
+			}
+		}
+		return $entries;
+	}
+
+	private static function pretty_context( string $json ): string {
+		$decoded = json_decode( $json, true );
+		if ( ! is_array( $decoded ) ) {
+			return $json;
+		}
+		unset( $decoded['source'] );
+		return empty( $decoded ) ? '' : (string) wp_json_encode( $decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
 	}
 
 	private static function latest_log_file(): string {
@@ -374,65 +332,70 @@ final class MMGWC_Menu {
 		}
 
 		echo '<div class="wrap mmgwc-wrap">';
-		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
-			MMGWC_Admin_UI::brandbar( 'Help' );
+		MMGWC_Admin_UI::brandbar( 'Help', array(
+			'lead'    => 'Answers to common questions about MMG Checkout.',
+			'actions' => array( array( 'label' => 'Plugin details', 'url' => 'https://revamped.gy/mmg-woocommerce-plugin-guyana' ) ),
+		) );
+
+		echo '<div class="mmgwc-columns is-wide-start"><div class="mmgwc-stack">';
+
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Getting your MMG account files</h2><p>You test with Sandbox files first, then MMG sends the Live files.</p></div></div>';
+		echo '<ol class="mmgwc-steps">';
+		echo '<li>Ask MMG Merchant Services for the <strong>Sandbox</strong> (UAT) package. The ZIP file is usually named like <strong>MMG Checkout UAT (#######)</strong>. If MMG asks for a response URL, copy it from <strong>Settings</strong>, under Payments.</li>';
+		echo '<li>Upload the ZIP file in <strong>Settings</strong>, under MMG account. If MMG sends the files separately, use <strong>Importer</strong> for setup.cfg and the two key files.</li>';
+		echo '<li>Test until a payment works from start to finish.</li>';
+		echo '<li>Send a short video of a successful test payment to the MMG contact who sent your Sandbox package.</li>';
+		echo '<li>MMG sends the <strong>Live</strong> files. Upload them and switch the payment mode to <strong>Live</strong>.</li>';
+		echo '</ol></section>';
+
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Common problems</h2></div></div>';
+		echo '<dl class="mmgwc-rows">';
+		echo '<div><dt>Order stuck on Pending payment</dt><dd>Open the order and choose Verify payment. Check Logs if it still does not change.</dd></div>';
+		echo '<div><dt>Customer paid but closed the tab</dt><dd>Verify payment asks MMG for the transaction and updates the order.</dd></div>';
+		echo '<div><dt>Paid on MMG but not updated here</dt><dd>Check that the response URL MMG has matches the one in Settings, under Payments.</dd></div>';
+		echo '<div><dt>A saved key cannot be read</dt><dd>The site\'s WordPress security keys changed after the MMG keys were saved. Enter the MMG keys again in Settings.</dd></div>';
+		echo '<div><dt>Errors after changing mode</dt><dd>Check that the keys for the selected mode, Test or Live, are the ones MMG sent for that mode.</dd></div>';
+		echo '</dl></section>';
+
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>QR payments</h2><p>A link and QR code that takes the customer to pay for a set amount or a product.</p></div></div>';
+		echo '<ol class="mmgwc-steps">';
+		echo '<li>Open <strong>QR payments</strong> and create a link for an amount or a product.</li>';
+		echo '<li>Share the link or the QR code with the customer.</li>';
+		echo '<li>The customer pays on MMG and the order is marked paid here.</li>';
+		echo '</ol>';
+		echo '<p class="mmgwc-hint">You can also place a payment button on any page with a shortcode:</p>';
+		echo '<pre class="mmgwc-code">[mmgwc_qr_pay type="amount" label="Pay with MMG" amount="5000" auto_redirect="no" show_qr="yes"]</pre>';
+		echo '</section>';
+
+		echo '</div><div class="mmgwc-stack">';
+
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Need support?</h2><p>Have the WooCommerce order number and the MMG transaction ID ready.</p></div></div>';
+		echo '<dl class="mmgwc-rows">';
+		echo '<div><dt>Email</dt><dd><a href="mailto:contact@revamped.gy">contact@revamped.gy</a></dd></div>';
+		echo '<div><dt>WhatsApp</dt><dd><a href="' . esc_url( 'https://wa.me/5927203747' ) . '" target="_blank" rel="noopener">+592 720 3747</a></dd></div>';
+		echo '</dl>';
+		echo '<div class="mmgwc-form-actions">';
+		if ( self::can_open( 'support_bundle' ) ) {
+			echo '<a class="button button-primary" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-support-bundle' ) ) . '">Create support bundle</a>';
 		}
-
-		echo '<h2>Where to find everything</h2>';
-		echo '<ul style="list-style:disc;padding-left:18px;max-width:900px">';
-		echo '<li><strong>Settings:</strong> WP Admin → MMG Checkout → Settings</li>';
-		echo '<li><strong>Importer:</strong> WP Admin → MMG Checkout → Importer</li>';
-		echo '<li><strong>Diagnostics and Logs:</strong> WP Admin → MMG Checkout → Diagnostics</li>';
-		echo '<li><strong>Payment Requests:</strong> WP Admin → MMG Checkout → Payment Requests</li>';
-		echo '<li><strong>Subscriptions:</strong> WP Admin → MMG Checkout → Subscriptions</li>';
-		echo '<li><strong>QR Payments:</strong> WP Admin → MMG Checkout → QR Payments</li>';
-		echo '<li><strong>Exports:</strong> WP Admin → MMG Checkout → Exports</li>';
-		echo '<li><strong>Support Bundle:</strong> WP Admin → MMG Checkout → Support Bundle</li>';
-		echo '</ul>';
-
-		echo '<h2>Getting your MMG merchant files</h2>';
-		echo '<p>The normal flow is: request your Sandbox (UAT) files, import and test, then submit proof to MMG, then go live.</p>';
-		echo '<ol style="max-width:900px">';
-		echo '<li>Request the <strong>Sandbox</strong> (UAT) credential package from MMG Merchant Services. The zip is commonly named like <strong>MMG Checkout UAT (#######)</strong>.</li>';
-		echo '<li>Upload the zip in <strong>Importer</strong>. If MMG sends files separately, upload setup.cfg plus your public and private key files.</li>';
-		echo '<li>Run your Sandbox tests until everything works end to end.</li>';
-		echo '<li>Record a short video of a successful Sandbox payment and send it to the MMG Merchant Services contact who issued your Sandbox package.</li>';
-		echo '<li>MMG will confirm and send your <strong>Live</strong> credential files. Import the Live files, then switch the plugin mode to <strong>Live</strong> in Settings.</li>';
-		echo '</ol>';
-		echo '<p>If MMG asks for a response or callback URL, you can find it in <strong>Diagnostics</strong>.</p>';
-
-		echo '<h2>QR Payments</h2>';
-		echo '<p>QR Payments lets you generate a shareable link and QR code that redirects straight to MMG Checkout. When the customer scans it, the plugin creates a WooCommerce order then completes it like a normal MMG payment.</p>';
-		echo '<ol style="max-width:900px">';
-		echo '<li>Go to <strong>MMG Checkout → QR Payments</strong>.</li>';
-		echo '<li>Create a QR link (Fixed Amount or Product) and copy the link or share the QR.</li>';
-		echo '<li>Customer scans and pays in MMG then the order is marked paid in WooCommerce.</li>';
-		echo '</ol>';
-		echo '<p><strong>Shortcode:</strong> <code>[mmgwc_qr_pay type="amount" label="Pay with MMG" amount="5000" auto_redirect="no" show_qr="yes"]</code></p>';
-
-
-		echo '<h2>Common issues</h2>';
-		echo '<ul style="list-style:disc;padding-left:18px;max-width:900px">';
-		echo '<li><strong>Order stuck on Pending payment:</strong> open the order and use Verify payment, then check logs if needed.</li>';
-		echo '<li><strong>Customer paid but closed the tab:</strong> Verify payment will update the order using MMG transaction lookup.</li>';
-		echo '<li><strong>MMG shows paid but WooCommerce not updated:</strong> confirm the configured Response URL matches the Callback URL shown in Diagnostics.</li>';
-		echo '<li><strong>Changed modes and now decryption fails:</strong> make sure you imported the correct keys for the selected mode.</li>';
-		echo '</ul>';
-
-		echo '<h2>Need support?</h2>';
-		echo '<p>Collect the WooCommerce Order ID and MMG Transaction ID, then generate a Support Bundle and send it to Revamped GY.</p>';
-
-		echo '<p style="margin-top:16px">';
-		echo '<a class="button button-primary" href="' . esc_url( 'https://revamped.gy/mmg-woocommerce-plugin-guyana' ) . '" target="_blank" rel="noopener">View Details</a> ';
-		echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-support-bundle' ) ) . '">Create Support Bundle</a> ';
-		echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-diagnostics' ) ) . '">Open Diagnostics</a>';
-		echo '</p>';
-
-		echo '<div class="mmgwc-help-footer">';
-		echo '<div>Built, powered and updated by <a href="' . esc_url( 'https://revamped.gy' ) . '" target="_blank" rel="noopener">Revamped GY</a></div>';
-		echo '<div>Email: <a href="mailto:contact@revamped.gy">contact@revamped.gy</a> | WhatsApp: <a href="' . esc_url( 'https://wa.me/5927203747' ) . '" target="_blank" rel="noopener">+592-720-3747</a></div>';
+		if ( self::can_open( 'diagnostics' ) ) {
+			echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=mmgwc-diagnostics' ) ) . '">Open diagnostics</a>';
+		}
 		echo '</div>';
+		echo '</section>';
 
-		echo '</div>';
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Where things are</h2></div></div>';
+		echo '<dl class="mmgwc-rows">';
+		echo '<div><dt>Keys and mode</dt><dd>Settings</dd></div>';
+		echo '<div><dt>Response URL</dt><dd>Settings, under Payments</dd></div>';
+		echo '<div><dt>Invoices</dt><dd>Payment requests</dd></div>';
+		echo '<div><dt>Renewals</dt><dd>Subscriptions</dd></div>';
+		echo '<div><dt>Reports</dt><dd>Analytics and Exports</dd></div>';
+		echo '<div><dt>Problems</dt><dd>Diagnostics, Logs and Support bundle</dd></div>';
+		echo '</dl></section>';
+
+		echo '<p class="mmgwc-hint">Built and updated by <a href="' . esc_url( 'https://revamped.gy' ) . '" target="_blank" rel="noopener">Revamped GY</a>. Version ' . esc_html( MMGWC_VERSION ) . '.</p>';
+
+		echo '</div></div></div>';
 	}
 }

@@ -25,7 +25,7 @@ final class MMGWC_Subscriptions_Admin {
 		add_action( 'woocommerce_product_data_panels', array( __CLASS__, 'render_product_panel' ) );
 		add_action( 'woocommerce_admin_process_product_object', array( __CLASS__, 'save_product_panel' ) );
 
-		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue_assets' ) );
+		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue_assets' ), 20 ); // After WooCommerce registers its scripts.
 	}
 
 	public static function enqueue_assets( string $hook ): void {
@@ -49,18 +49,35 @@ final class MMGWC_Subscriptions_Admin {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'mmg-checkout-woocommerce' ) );
 		}
 
-		$tab = isset( $_GET['tab'] ) ? sanitize_text_field( wp_unslash( $_GET['tab'] ) ) : 'subscribers';
+		$tab = isset( $_GET['tab'] ) && sanitize_key( wp_unslash( $_GET['tab'] ) ) === 'settings' ? 'settings' : 'subscribers';
+		$export_url = wp_nonce_url( admin_url( 'admin-post.php?action=mmgwc_subscriptions_export_csv' ), 'mmgwc_subs_export' );
 
 		echo '<div class="wrap mmgwc-wrap">';
-		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
-			MMGWC_Admin_UI::brandbar( 'Subscriptions' );
-		}
-		echo '<p>Manage subscription reminders. This is a renewal reminder system, not automatic recurring billing.</p>';
+		MMGWC_Admin_UI::brandbar( 'Subscriptions', array(
+			'lead'    => 'Renewal reminders for products customers pay for each week, month or year. Customers pay each renewal through a link. Nothing is charged automatically.',
+			'actions' => array( array( 'label' => 'Download CSV', 'url' => $export_url, 'icon' => 'dashicons-download' ) ),
+		) );
 
-		echo '<h2 class="nav-tab-wrapper">';
+		// Only surface a fixed set of notice keys so an attacker can't inject free text via URL.
+		$notice_key = isset( $_GET['mmgwc_notice'] ) ? sanitize_key( wp_unslash( $_GET['mmgwc_notice'] ) ) : '';
+		$known_notices = array(
+			'settings_saved'   => 'Settings saved.',
+			'reminder_sent'    => 'Reminder sent.',
+			'reminder_waiting' => 'No reminder was sent. The last renewal payment still has no final result. Complete its order if it was paid or cancel it if it was not.',
+			'reminder_failed'  => 'The reminder could not be sent. Check the subscriber and the logs.',
+			'due_updated'      => 'Next due date updated.',
+			'select_product'   => 'Select a product first.',
+			'product_saved'    => 'Saved subscription settings to product.',
+		);
+		if ( isset( $known_notices[ $notice_key ] ) ) {
+			$notice_type = in_array( $notice_key, array( 'reminder_waiting', 'reminder_failed', 'select_product' ), true ) ? 'warning' : 'success';
+			echo '<div class="notice notice-' . esc_attr( $notice_type ) . '"><p>' . esc_html( $known_notices[ $notice_key ] ) . '</p></div>';
+		}
+
+		echo '<nav class="mmgwc-pagetabs" aria-label="Subscription pages">';
 		self::tab_link( 'subscribers', 'Subscribers', $tab );
-		self::tab_link( 'settings', 'Settings', $tab );
-		echo '</h2>';
+		self::tab_link( 'settings', 'Reminder settings', $tab );
+		echo '</nav>';
 
 		if ( $tab === 'settings' ) {
 			self::render_settings();
@@ -73,14 +90,28 @@ final class MMGWC_Subscriptions_Admin {
 
 	private static function tab_link( string $key, string $label, string $active ): void {
 		$url = admin_url( 'admin.php?page=mmgwc-subscriptions&tab=' . $key );
-		$cls = $active === $key ? 'nav-tab nav-tab-active' : 'nav-tab';
-		echo '<a class="' . esc_attr( $cls ) . '" href="' . esc_url( $url ) . '">' . esc_html( $label ) . '</a>';
+		echo '<a href="' . esc_url( $url ) . '"' . ( $active === $key ? ' aria-current="page"' : '' ) . '>' . esc_html( $label ) . '</a>';
+	}
+
+	private static function status_tones(): array {
+		return array(
+			'active'    => 'good',
+			'due'       => 'warn',
+			'overdue'   => 'bad',
+			'paused'    => 'neutral',
+			'stopped'   => 'neutral',
+			'cancelled' => 'neutral',
+		);
 	}
 
 	private static function render_subscribers(): void {
-		$status = isset( $_GET['status'] ) ? sanitize_text_field( wp_unslash( $_GET['status'] ) ) : '';
-		$q      = isset( $_GET['q'] ) ? sanitize_text_field( wp_unslash( $_GET['q'] ) ) : '';
-		$paged  = isset( $_GET['paged'] ) ? max( 1, absint( $_GET['paged'] ) ) : 1;
+		$status = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : '';
+		$tones = self::status_tones();
+		if ( ! isset( $tones[ $status ] ) ) {
+			$status = '';
+		}
+		$q     = isset( $_GET['q'] ) ? sanitize_text_field( wp_unslash( $_GET['q'] ) ) : '';
+		$paged = isset( $_GET['paged'] ) ? max( 1, absint( $_GET['paged'] ) ) : 1;
 
 		$results = MMGWC_Subscriptions::get_subscriptions( array(
 			'status' => $status,
@@ -88,248 +119,203 @@ final class MMGWC_Subscriptions_Admin {
 			'page'   => $paged,
 			'limit'  => 25,
 		) );
-
 		$rows = $results['rows'] ?? array();
-		$total_pages = $results['pages'] ?? 1;
+		$total = (int) ( $results['total'] ?? 0 );
+		$total_pages = (int) ( $results['pages'] ?? 1 );
+		$counts = MMGWC_Subscriptions::status_counts( $q );
+		$base_url = admin_url( 'admin.php?page=mmgwc-subscriptions' );
 
-		// Only surface a fixed set of notice keys so an attacker can't inject free text via URL.
-		$notice_key = isset( $_GET['mmgwc_notice'] ) ? sanitize_text_field( wp_unslash( $_GET['mmgwc_notice'] ) ) : '';
-		$known_notices = array(
-			'settings_saved'  => 'Settings saved.',
-			'reminder_sent'   => 'Reminder sent.',
-			'reminder_waiting' => 'No reminder was sent. The last renewal payment still has no final result. Complete its order if it was paid or cancel it if it was not.',
-			'reminder_failed' => 'The reminder could not be sent. Check the subscriber and the logs.',
-			'due_updated'     => 'Next due date updated.',
-			'select_product'  => 'Select a product first.',
-			'product_saved'   => 'Saved subscription settings to product.',
-		);
-		if ( isset( $known_notices[ $notice_key ] ) ) {
-			$notice_type = in_array( $notice_key, array( 'reminder_waiting', 'reminder_failed' ), true ) ? 'warning' : 'success';
-			echo '<div class="notice notice-' . esc_attr( $notice_type ) . '"><p>' . esc_html( $known_notices[ $notice_key ] ) . '</p></div>';
+		echo '<section class="mmgwc-card is-flush" aria-label="Subscribers">';
+		echo '<div class="mmgwc-toolbar"><ul class="mmgwc-segments">';
+		$all = array_sum( $counts );
+		echo '<li><a href="' . esc_url( add_query_arg( 'q', $q !== '' ? $q : false, $base_url ) ) . '"' . ( $status === '' ? ' aria-current="page"' : '' ) . '>All <span class="mmgwc-count">' . esc_html( number_format_i18n( $all ) ) . '</span></a></li>';
+		foreach ( array_keys( $tones ) as $key ) {
+			if ( empty( $counts[ $key ] ) && $status !== $key ) {
+				continue;
+			}
+			$url = add_query_arg( array( 'status' => $key, 'q' => $q !== '' ? $q : false ), $base_url );
+			echo '<li><a href="' . esc_url( $url ) . '"' . ( $status === $key ? ' aria-current="page"' : '' ) . '>' . esc_html( ucfirst( $key ) ) . ' <span class="mmgwc-count">' . esc_html( number_format_i18n( (int) ( $counts[ $key ] ?? 0 ) ) ) . '</span></a></li>';
 		}
-
-		echo '<form method="get" style="margin: 12px 0;">';
+		echo '</ul>';
+		echo '<form method="get" class="mmgwc-toolbar-end" role="search">';
 		echo '<input type="hidden" name="page" value="mmgwc-subscriptions" />';
-		echo '<input type="hidden" name="tab" value="subscribers" />';
-		echo '<input type="text" name="q" aria-label="Search email" value="' . esc_attr( $q ) . '" placeholder="Search email" />';
-		echo '<select name="status" aria-label="Status">';
-		echo '<option value="">All statuses</option>';
-		foreach ( array( 'active', 'due', 'overdue', 'paused', 'stopped', 'cancelled' ) as $s ) {
-			echo '<option value="' . esc_attr( $s ) . '"' . selected( $status, $s, false ) . '>' . esc_html( ucfirst( $s ) ) . '</option>';
+		if ( $status !== '' ) {
+			echo '<input type="hidden" name="status" value="' . esc_attr( $status ) . '" />';
 		}
-		echo '</select> ';
-		submit_button( 'Filter', 'secondary', '', false );
-		echo '</form>';
-
-		$export_url = wp_nonce_url( admin_url( 'admin-post.php?action=mmgwc_subscriptions_export_csv' ), 'mmgwc_subs_export' );
-		echo '<p><a class="button" href="' . esc_url( $export_url ) . '">Download CSV</a></p>';
-
-		echo '<h2>Quick Setup (mark a product as a subscription)</h2>';
-		self::render_bulk_product_form();
-
-		echo '<h2>Subscribers</h2>';
-		echo '<table class="widefat striped">';
-		echo '<thead><tr>';
-		echo '<th>Customer</th><th>Product</th><th>Status</th><th>Missed</th><th>Last paid</th><th>Next due</th><th>Actions</th>';
-		echo '</tr></thead><tbody>';
+		echo '<input type="search" name="q" aria-label="Search by email" value="' . esc_attr( $q ) . '" placeholder="Search by email" /> ';
+		echo '<button type="submit" class="button">Search</button>';
+		echo '</form></div>';
 
 		if ( empty( $rows ) ) {
-			echo '<tr><td colspan="7">No subscribers yet.</td></tr>';
+			if ( $q !== '' || $status !== '' ) {
+				MMGWC_Admin_UI::empty_state( 'dashicons-search', 'No subscribers match', 'Try another email address or status.', '<a class="button" href="' . esc_url( $base_url ) . '">Show all subscribers</a>' );
+			} else {
+				MMGWC_Admin_UI::empty_state( 'dashicons-update', 'No subscribers yet', 'A customer becomes a subscriber when they buy a subscription product. Turn a product into one below.' );
+			}
 		} else {
+			echo '<div class="mmgwc-table-scroll"><table class="mmgwc-table is-stack"><thead><tr>';
+			echo '<th scope="col">Customer</th><th scope="col">Product</th><th scope="col">Status</th><th scope="col" class="is-num">Missed</th><th scope="col">Last paid</th><th scope="col">Next due</th><th scope="col" class="is-end"><span class="screen-reader-text">Actions</span></th>';
+			echo '</tr></thead><tbody>';
 			foreach ( $rows as $r ) {
 				$id = absint( $r['id'] ?? 0 );
-				$email = esc_html( (string) ( $r['email'] ?? '' ) );
+				$row_status = (string) ( $r['status'] ?? '' );
 				$user_id = absint( $r['user_id'] ?? 0 );
-				$customer = $user_id > 0 ? 'User #' . $user_id . '<br><small>' . $email . '</small>' : $email;
-
 				$product_id = absint( $r['product_id'] ?? 0 );
 				$variation_id = absint( $r['variation_id'] ?? 0 );
-				$pname = '';
-				if ( $variation_id > 0 ) {
-					$p = wc_get_product( $variation_id );
-					$pname = $p ? $p->get_name() : '';
+				$product = wc_get_product( $variation_id > 0 ? $variation_id : $product_id );
+				if ( ! $product && $variation_id > 0 ) {
+					$product = wc_get_product( $product_id );
 				}
-				if ( $pname === '' && $product_id > 0 ) {
-					$p = wc_get_product( $product_id );
-					$pname = $p ? $p->get_name() : '';
-				}
-				if ( $pname === '' ) {
-					$pname = 'Product #' . $product_id;
-				}
-
-				$status_txt = esc_html( (string) ( $r['status'] ?? '' ) );
-				$last_paid  = esc_html( (string) ( $r['last_paid'] ?? '' ) );
-				$next_due   = esc_html( (string) ( $r['next_due'] ?? '' ) );
+				$pname = $product ? $product->get_name() : 'Product #' . $product_id;
+				$lock_price = absint( $r['lock_price'] ?? 0 ) === 1;
+				$locked = $lock_price && isset( $r['locked_unit_price'] ) && $r['locked_unit_price'] !== '';
 
 				echo '<tr>';
-				echo '<td>' . $customer . '</td>';
-				echo '<td>' . esc_html( $pname ) . '</td>';
-				echo '<td>' . $status_txt . '</td>';
-					$missed = absint( $r['missed_cycles'] ?? 0 );
-					echo '<td>' . esc_html( (string) $missed ) . '</td>';
-				echo '<td>' . $last_paid . '</td>';
-				echo '<td>' . $next_due . '</td>';
-				echo '<td>' . self::row_actions( $id, (string) ( $r['status'] ?? '' ), (string) ( $r['next_due'] ?? '' ) ) . '</td>';
+				echo '<td class="is-title"><strong>' . esc_html( (string) ( $r['email'] ?? '' ) ) . '</strong>';
+				if ( $user_id > 0 ) {
+					echo '<span class="mmgwc-sub"><a href="' . esc_url( get_edit_user_link( $user_id ) ) . '">Customer account #' . esc_html( (string) $user_id ) . '</a></span>';
+				}
+				echo '</td>';
+				echo '<td data-label="Product">' . esc_html( $pname );
+				if ( $locked ) {
+					echo '<span class="mmgwc-sub">Price locked at ' . wp_kses_post( wc_price( (float) $r['locked_unit_price'] ) ) . '</span>';
+				}
+				echo '</td>';
+				echo '<td data-label="Status">' . MMGWC_Admin_UI::badge( ucfirst( $row_status ), $tones[ $row_status ] ?? 'neutral' ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- badge escapes.
+				echo '<td class="is-num" data-label="Missed">' . esc_html( (string) absint( $r['missed_cycles'] ?? 0 ) ) . '</td>';
+				echo '<td data-label="Last paid">' . esc_html( self::format_date( (string) ( $r['last_paid'] ?? '' ) ) ) . '</td>';
+				echo '<td data-label="Next due">' . esc_html( self::format_date( (string) ( $r['next_due'] ?? '' ) ) ) . '</td>';
+				echo '<td class="is-actions">' . self::row_actions( $id, $row_status, (string) ( $r['next_due'] ?? '' ), (string) ( $r['email'] ?? '' ), $lock_price ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts.
 				echo '</tr>';
 			}
+			echo '</tbody></table></div>';
+			MMGWC_Admin_UI::table_foot( sprintf( _n( '%s subscriber', '%s subscribers', $total, 'mmg-checkout-woocommerce' ), number_format_i18n( $total ) ), $paged, $total_pages, $base_url, array( 'status' => $status, 'q' => $q ) );
 		}
+		echo '</section>';
 
-		echo '</tbody></table>';
+		self::render_bulk_product_form();
+	}
 
-		if ( $total_pages > 1 ) {
-			echo '<div class="tablenav"><div class="tablenav-pages">';
-			for ( $i = 1; $i <= $total_pages; $i++ ) {
-				$url = admin_url( 'admin.php?page=mmgwc-subscriptions&tab=subscribers&paged=' . $i . '&status=' . urlencode( $status ) . '&q=' . urlencode( $q ) );
-				$cls = $i === (int) $paged ? 'button button-primary' : 'button';
-				echo '<a class="' . esc_attr( $cls ) . '" style="margin-right:6px" href="' . esc_url( $url ) . '">' . esc_html( (string) $i ) . '</a>';
-			}
-			echo '</div></div>';
+	private static function format_date( string $mysql ): string {
+		if ( $mysql === '' || strpos( $mysql, '0000' ) === 0 ) {
+			return '';
 		}
+		$time = strtotime( $mysql );
+		return $time ? date_i18n( 'j M Y', $time ) : $mysql;
 	}
 
 	private static function render_bulk_product_form(): void {
 		$nonce = wp_create_nonce( 'mmgwc_subs_bulk_product' );
-		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="max-width: 900px; margin: 10px 0; padding: 12px; background: #fff; border: 1px solid #ccd0d4;">';
+		echo '<section class="mmgwc-card mmgwc-narrow"><div class="mmgwc-card-head"><div><h2>Turn a product into a subscription</h2><p>Customers who buy it get renewal reminders. You can also change this on the product\'s own page, under MMG Subscription.</p></div></div>';
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		echo '<input type="hidden" name="action" value="mmgwc_subscriptions_bulk_product" />';
 		echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '" />';
 
-		echo '<p><label for="mmgwc-sub-product-id"><strong>Product</strong></label><br />';
-		echo '<select id="mmgwc-sub-product-id" name="product_id" class="wc-product-search" style="width: 360px;" data-placeholder="Search for a product" data-action="woocommerce_json_search_products_and_variations"></select></p>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-sub-product-id">Product</label>';
+		echo '<select id="mmgwc-sub-product-id" name="product_id" class="wc-product-search" data-placeholder="Search products" data-action="woocommerce_json_search_products_and_variations"></select></div>';
 
-		echo '<p><label for="mmgwc-sub-interval-type"><strong>Interval</strong></label><br />';
-		echo '<select id="mmgwc-sub-interval-type" name="interval_type"><option value="week">Weekly</option><option value="month" selected>Monthly</option><option value="year">Yearly</option></select> ';
-		echo '<input type="number" name="interval_count" aria-label="Number of intervals" value="1" min="1" style="width:100px" /></p>';
-
-		echo '<p><label for="mmgwc-sub-reminders"><strong>Reminders (days)</strong></label><br />';
-		echo '<input id="mmgwc-sub-reminders" type="text" name="reminders" value="7,1,0,-3" style="width: 240px;" /> <small>Example: 7,1,0,-3</small></p>';
-
-		echo '<p><label for="mmgwc-sub-grace-days"><strong>Grace period (days)</strong></label><br />';
-		echo '<input id="mmgwc-sub-grace-days" type="number" name="grace_days" value="3" min="0" style="width:100px" /></p>';
-
-		echo '<p><label><input type="checkbox" name="lock_price" value="1" /> Lock renewal price</label></p>';
-
-		submit_button( 'Save to Product', 'primary', 'submit', false );
-		echo '</form>';
+		echo '<div class="mmgwc-grid">';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-sub-interval-count">Renews every</label><div class="mmgwc-inline-fields">';
+		echo '<input id="mmgwc-sub-interval-count" type="number" name="interval_count" value="1" min="1" />';
+		echo '<select name="interval_type" aria-label="Period"><option value="week">Weeks</option><option value="month" selected>Months</option><option value="year">Years</option></select></div></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-sub-grace-days">Grace period</label><input id="mmgwc-sub-grace-days" type="number" name="grace_days" value="3" min="0" /><p class="mmgwc-hint">Days after the due date before it counts as overdue.</p></div>';
+		echo '</div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-sub-reminders">Send reminders</label><input id="mmgwc-sub-reminders" type="text" name="reminders" value="7,1,0,-3" /><p class="mmgwc-hint">Days before the due date, separated by commas. 0 is the due date and -3 is three days after it.</p></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-checkline"><input type="checkbox" name="lock_price" value="1" /><span><strong>Lock the renewal price</strong>Renewals keep the price the customer first paid, before coupons.</span></label></div>';
+		echo '<div class="mmgwc-form-actions"><button type="submit" class="button button-primary">Save to product</button></div>';
+		echo '</form></section>';
 	}
 
-	private static function row_actions( int $id, string $status, string $next_due ): string {
-		$out = array();
-		$sub = MMGWC_Subscriptions::get_subscription( $id );
-		if ( ! $sub ) {
-			$sub = array();
-		}
-
-		$render_post_button = static function ( string $label, string $action, array $fields, string $nonce_action, string $extra_class = '' ) {
-			$nonce = wp_create_nonce( $nonce_action );
-			$html  = '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block">';
+	private static function row_actions( int $id, string $status, string $next_due, string $email, bool $lock_price ): string {
+		$post_form = static function ( string $label, string $action, array $fields, string $nonce_action, string $class = '', string $confirm = '' ): string {
+			$html  = '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 			$html .= '<input type="hidden" name="action" value="' . esc_attr( $action ) . '" />';
 			foreach ( $fields as $k => $v ) {
 				$html .= '<input type="hidden" name="' . esc_attr( $k ) . '" value="' . esc_attr( $v ) . '" />';
 			}
-			$html .= '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '" />';
-			$html .= '<button type="submit" class="button"' . ( $extra_class ? ' style="' . esc_attr( $extra_class ) . '"' : '' ) . '>' . esc_html( $label ) . '</button>';
+			$html .= '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( $nonce_action ) ) . '" />';
+			$html .= '<button type="submit"' . ( $class !== '' ? ' class="' . esc_attr( $class ) . '"' : '' ) . ( $confirm !== '' ? ' data-mmgwc-confirm="' . esc_attr( $confirm ) . '"' : '' ) . '>' . esc_html( $label ) . '</button>';
 			$html .= '</form>';
 			return $html;
 		};
+		$fields = array( 'id' => (string) $id );
 
-		$out[] = $render_post_button( 'Send reminder', 'mmgwc_subscriptions_send_now', array( 'id' => (string) $id ), 'mmgwc_subs_send_' . $id );
-
-		$lock_price = absint( $sub['lock_price'] ?? 0 ) === 1;
-		$out[] = $render_post_button(
+		$out  = '<div class="mmgwc-actions">';
+		$out .= $post_form( 'Send reminder', 'mmgwc_subscriptions_send_now', $fields, 'mmgwc_subs_send_' . $id, 'button' );
+		$out .= '<details class="mmgwc-menu"><summary aria-label="' . esc_attr( 'More actions for ' . $email ) . '"><span class="dashicons dashicons-ellipsis" aria-hidden="true"></span></summary><div class="mmgwc-menu-list">';
+		$out .= $post_form(
 			$lock_price ? 'Unlock price' : 'Lock price',
 			'mmgwc_subscriptions_lock_price',
 			array( 'id' => (string) $id, 'lock' => $lock_price ? '0' : '1' ),
 			'mmgwc_subs_lock_' . $id
 		);
-
 		if ( $status === 'paused' ) {
-			$out[] = $render_post_button( 'Resume', 'mmgwc_subscriptions_set_status', array( 'id' => (string) $id, 'status' => 'active' ), 'mmgwc_subs_status_' . $id );
+			$out .= $post_form( 'Resume', 'mmgwc_subscriptions_set_status', array( 'id' => (string) $id, 'status' => 'active' ), 'mmgwc_subs_status_' . $id );
 		} elseif ( $status !== 'cancelled' ) {
-			$out[] = $render_post_button( 'Pause', 'mmgwc_subscriptions_set_status', array( 'id' => (string) $id, 'status' => 'paused' ), 'mmgwc_subs_status_' . $id );
+			$out .= $post_form( 'Pause', 'mmgwc_subscriptions_set_status', array( 'id' => (string) $id, 'status' => 'paused' ), 'mmgwc_subs_status_' . $id );
 		}
-
-		if ( $status !== 'cancelled' ) {
-			$out[] = $render_post_button( 'Cancel', 'mmgwc_subscriptions_set_status', array( 'id' => (string) $id, 'status' => 'cancelled' ), 'mmgwc_subs_status_' . $id, 'color:#b32d2e' );
-		}
-
-		$edit_nonce = wp_create_nonce( 'mmgwc_subs_due_' . $id );
-		$out[] = '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block; margin-left: 8px;">'
+		$date_id = 'mmgwc-due-' . $id;
+		$out .= '<hr><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" class="mmgwc-menu-date">'
 			. '<input type="hidden" name="action" value="mmgwc_subscriptions_update_due" />'
 			. '<input type="hidden" name="id" value="' . esc_attr( (string) $id ) . '" />'
-			. '<input type="hidden" name="_wpnonce" value="' . esc_attr( $edit_nonce ) . '" />'
-			. '<input type="date" name="next_due_date" value="' . esc_attr( $next_due ? substr( $next_due, 0, 10 ) : '' ) . '" />'
-			. '<button class="button">Set due</button>'
+			. '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'mmgwc_subs_due_' . $id ) ) . '" />'
+			. '<label for="' . esc_attr( $date_id ) . '">Next due date</label>'
+			. '<div><input type="date" id="' . esc_attr( $date_id ) . '" name="next_due_date" value="' . esc_attr( $next_due ? substr( $next_due, 0, 10 ) : '' ) . '" />'
+			. '<button class="button" type="submit">Save</button></div>'
 			. '</form>';
-
-		return implode( ' ', $out );
+		if ( $status !== 'cancelled' ) {
+			$out .= '<hr>' . $post_form( 'Cancel subscription', 'mmgwc_subscriptions_set_status', array( 'id' => (string) $id, 'status' => 'cancelled' ), 'mmgwc_subs_status_' . $id, 'is-danger', 'Cancel this subscription? The customer gets no more reminders.' );
+		}
+		$out .= '</div></details></div>';
+		return $out;
 	}
 
 	private static function render_settings(): void {
 		$settings = MMGWC_Subscriptions::get_settings();
 
 		$nonce = wp_create_nonce( 'mmgwc_subs_settings' );
-		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="max-width: 900px;">';
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" class="mmgwc-stack mmgwc-narrow">';
 		echo '<input type="hidden" name="action" value="mmgwc_subscriptions_save_settings" />';
 		echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '" />';
 
-		echo '<table class="form-table"><tbody>';
+		echo '<section class="mmgwc-card">';
+		echo '<div class="mmgwc-field mmgwc-toggle"><label for="mmgwc-subs-enabled"><span class="mmgwc-label">Send renewal reminders</span>';
+		echo '<input type="checkbox" role="switch" id="mmgwc-subs-enabled" name="enabled" value="yes"' . checked( (string) $settings['enabled'], 'yes', false ) . '></label>';
+		echo '<p class="mmgwc-hint">Emails customers before and after each due date with a link to pay.</p></div>';
+		echo '</section>';
 
-		echo '<tr><th scope="row">Enable reminders</th><td>';
-		echo '<label><input type="checkbox" name="enabled" value="yes"' . checked( (string) $settings['enabled'], 'yes', false ) . '> Enabled</label>';
-		echo '</td></tr>';
-
-		echo '<tr><th scope="row">Default interval</th><td>';
-		echo '<select aria-label="Default interval" name="default_interval_type">';
-		foreach ( array( 'week' => 'Weekly', 'month' => 'Monthly', 'year' => 'Yearly' ) as $k => $lbl ) {
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Defaults for new subscription products</h2></div></div>';
+		echo '<div class="mmgwc-grid">';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-subs-interval-count">Renews every</label><div class="mmgwc-inline-fields">';
+		echo '<input type="number" id="mmgwc-subs-interval-count" name="default_interval_count" value="' . esc_attr( (string) $settings['default_interval_count'] ) . '" min="1" />';
+		echo '<select aria-label="Period" name="default_interval_type">';
+		foreach ( array( 'week' => 'Weeks', 'month' => 'Months', 'year' => 'Years' ) as $k => $lbl ) {
 			echo '<option value="' . esc_attr( $k ) . '"' . selected( (string) $settings['default_interval_type'], $k, false ) . '>' . esc_html( $lbl ) . '</option>';
 		}
-		echo '</select> ';
-		echo '<input type="number" name="default_interval_count" aria-label="Number of intervals" value="' . esc_attr( (string) $settings['default_interval_count'] ) . '" min="1" style="width:100px" />';
-		echo '</td></tr>';
+		echo '</select></div></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-subs-grace">Grace period</label><input type="number" id="mmgwc-subs-grace" name="default_grace_days" value="' . esc_attr( (string) $settings['default_grace_days'] ) . '" min="0" /><p class="mmgwc-hint">Days after the due date before it counts as overdue.</p></div>';
+		echo '</div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-subs-reminders">Send reminders</label><input type="text" id="mmgwc-subs-reminders" name="default_reminders" value="' . esc_attr( (string) $settings['default_reminders'] ) . '" /><p class="mmgwc-hint">Days before the due date, separated by commas. 0 is the due date and -3 is three days after it.</p></div>';
+		echo '</section>';
 
-		echo '<tr><th scope="row">Default reminders (days)</th><td>';
-		echo '<input type="text" aria-label="Default reminders (days)" name="default_reminders" value="' . esc_attr( (string) $settings['default_reminders'] ) . '" style="width: 260px;" /> ';
-		echo '<p class="description">Example: 7,1,0,-3 (days before, due date, and after).</p>';
-		echo '</td></tr>';
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Renewal links and stopping</h2></div></div>';
+		echo '<div class="mmgwc-grid">';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-subs-expiry">Renewal link works for</label><input type="number" id="mmgwc-subs-expiry" name="renewal_link_expiry_days" value="' . esc_attr( (string) $settings['renewal_link_expiry_days'] ) . '" min="1" /><p class="mmgwc-hint">Days.</p></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-subs-cycles">Stop after missed periods</label><input type="number" id="mmgwc-subs-cycles" name="stop_after_cycles" value="' . esc_attr( (string) ( $settings['stop_after_cycles'] ?? 0 ) ) . '" min="0" /><p class="mmgwc-hint">A full period that passes without payment. 0 means never stop.</p></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-subs-attempts">Stop after reminders</label><input type="number" id="mmgwc-subs-attempts" name="stop_after_attempts" value="' . esc_attr( (string) $settings['stop_after_attempts'] ) . '" min="0" /><p class="mmgwc-hint">0 means never stop.</p></div>';
+		echo '</div></section>';
 
-		echo '<tr><th scope="row">Default grace days</th><td>';
-		echo '<input type="number" aria-label="Default grace days" name="default_grace_days" value="' . esc_attr( (string) $settings['default_grace_days'] ) . '" min="0" style="width:100px" />';
-		echo '</td></tr>';
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Reminder email</h2></div></div>';
+		echo '<div class="mmgwc-grid">';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-subs-from-name">From name</label><input type="text" id="mmgwc-subs-from-name" name="from_name" value="' . esc_attr( (string) $settings['from_name'] ) . '" /></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-subs-from-email">From email</label><input type="email" id="mmgwc-subs-from-email" name="from_email" value="' . esc_attr( (string) $settings['from_email'] ) . '" /></div>';
+		echo '</div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-subs-subject">Subject</label><input type="text" id="mmgwc-subs-subject" name="email_subject" value="' . esc_attr( (string) $settings['email_subject'] ) . '" /></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-subs-body">Message</label><textarea id="mmgwc-subs-body" name="email_body" rows="8">' . esc_textarea( (string) $settings['email_body'] ) . '</textarea>';
+		echo '<p class="mmgwc-hint">You can use {customer_name}, {product_name}, {due_date}, {amount} and {pay_link}.</p></div>';
+		echo '</section>';
 
-		echo '<tr><th scope="row">Renewal link expiry</th><td>';
-		echo '<input type="number" aria-label="Renewal link expiry" name="renewal_link_expiry_days" value="' . esc_attr( (string) $settings['renewal_link_expiry_days'] ) . '" min="1" style="width:100px" /> days';
-		echo '</td></tr>';
-
-		echo '<tr><th scope="row">Stop after missed cycles</th><td>';
-		echo '<input type="number" aria-label="Stop after missed cycles" name="stop_after_cycles" value="' . esc_attr( (string) ( $settings['stop_after_cycles'] ?? 0 ) ) . '" min="0" style="width:100px" /> ';
-		echo '<p class="description">0 means unlimited. A missed cycle is a full billing interval that passes without payment.</p>';
-		echo '</td></tr>';
-
-		echo '<tr><th scope="row">Stop after attempts</th><td>';
-		echo '<input type="number" aria-label="Stop after attempts" name="stop_after_attempts" value="' . esc_attr( (string) $settings['stop_after_attempts'] ) . '" min="0" style="width:100px" /> ';
-		echo '<p class="description">0 means unlimited.</p>';
-		echo '</td></tr>';
-
-		echo '<tr><th scope="row">Email subject</th><td>';
-		echo '<input type="text" aria-label="Email subject" name="email_subject" value="' . esc_attr( (string) $settings['email_subject'] ) . '" style="width: 100%;" />';
-		echo '</td></tr>';
-
-		echo '<tr><th scope="row">Email body</th><td>';
-		echo '<textarea aria-label="Email body" name="email_body" rows="8" style="width: 100%;">' . esc_textarea( (string) $settings['email_body'] ) . '</textarea>';
-		echo '<p class="description">Placeholders: {customer_name} {product_name} {due_date} {amount} {pay_link}</p>';
-		echo '</td></tr>';
-
-		echo '<tr><th scope="row">From name</th><td>';
-		echo '<input type="text" aria-label="From name" name="from_name" value="' . esc_attr( (string) $settings['from_name'] ) . '" style="width: 360px;" />';
-		echo '</td></tr>';
-
-		echo '<tr><th scope="row">From email</th><td>';
-		echo '<input type="email" aria-label="From email" name="from_email" value="' . esc_attr( (string) $settings['from_email'] ) . '" style="width: 360px;" />';
-		echo '</td></tr>';
-
-		echo '</tbody></table>';
-
-		submit_button( 'Save settings' );
+		echo '<div class="mmgwc-form-actions"><button type="submit" class="button button-primary">Save settings</button></div>';
 		echo '</form>';
 	}
 
@@ -347,6 +333,7 @@ final class MMGWC_Subscriptions_Admin {
 		$settings['default_reminders'] = isset( $_POST['default_reminders'] ) ? sanitize_text_field( wp_unslash( $_POST['default_reminders'] ) ) : $settings['default_reminders'];
 		$settings['default_grace_days'] = isset( $_POST['default_grace_days'] ) ? max( 0, absint( $_POST['default_grace_days'] ) ) : $settings['default_grace_days'];
 		$settings['renewal_link_expiry_days'] = isset( $_POST['renewal_link_expiry_days'] ) ? max( 1, absint( $_POST['renewal_link_expiry_days'] ) ) : $settings['renewal_link_expiry_days'];
+		$settings['stop_after_cycles'] = isset( $_POST['stop_after_cycles'] ) ? absint( $_POST['stop_after_cycles'] ) : (int) ( $settings['stop_after_cycles'] ?? 0 );
 		$settings['stop_after_attempts'] = isset( $_POST['stop_after_attempts'] ) ? max( 0, absint( $_POST['stop_after_attempts'] ) ) : $settings['stop_after_attempts'];
 		$settings['email_subject'] = isset( $_POST['email_subject'] ) ? sanitize_text_field( wp_unslash( $_POST['email_subject'] ) ) : $settings['email_subject'];
 		$settings['email_body'] = isset( $_POST['email_body'] ) ? wp_kses_post( wp_unslash( $_POST['email_body'] ) ) : $settings['email_body'];

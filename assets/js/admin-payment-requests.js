@@ -1,97 +1,48 @@
 (function($){
   'use strict';
 
-  function reindexRows($table, rowSelector, prefix){
-    var i = 0;
-    $table.find(rowSelector).each(function(){
-      var $row = $(this);
-      $row.find('select, input, textarea').each(function(){
-        var $el = $(this);
-        var name = $el.attr('name');
-        if(!name){ return; }
-        // Replace leading index inside brackets: prefix[0][field]
-        name = name.replace(new RegExp('^' + prefix + '\\[\\d+\\]'), prefix + '[' + i + ']');
-        $el.attr('name', name);
+  // Give each row its own index: products[0][qty], products[1][qty] and so on.
+  function reindex($list, prefix){
+    $list.children('.mmgwc-item-row').each(function(i){
+      $(this).find('select, input, textarea').each(function(){
+        var name = $(this).attr('name');
+        if(name){
+          $(this).attr('name', name.replace(new RegExp('^' + prefix + '\\[\\d+\\]'), prefix + '[' + i + ']'));
+        }
       });
-      i++;
     });
   }
 
-  function initEnhanced($ctx){
-    if(typeof $.fn.selectWoo === 'function'){
-      // WooCommerce uses selectWoo. The wc-enhanced-select script will handle elements by class.
-      // Trigger init in case WooCommerce didn't auto-init on this admin page.
-      $(document.body).trigger('wc-enhanced-select-init');
+  function addRow(listId, templateId, prefix){
+    var $list = $('#' + listId);
+    var template = document.getElementById(templateId);
+    if(!$list.length || !template){ return; }
+    var row = template.content.firstElementChild.cloneNode(true);
+    $list.append(row);
+    reindex($list, prefix);
+    // WooCommerce enhances new product search fields on this event.
+    $(document.body).trigger('wc-enhanced-select-init');
+    $(row).find('select, input').first().trigger('focus');
+  }
+
+  function removeRow($button, prefix){
+    var $row = $button.closest('.mmgwc-item-row');
+    var $list = $row.parent();
+    if($list.children('.mmgwc-item-row').length <= 1){
+      $row.find('select').val(null).trigger('change');
+      $row.find('input').each(function(){ this.value = this.defaultValue; });
+      return;
     }
+    $row.remove();
+    reindex($list, prefix);
   }
 
   $(function(){
-    // Copy link buttons
-    $(document).on('click', '.mmgwc-copy', function(e){
-      e.preventDefault();
-      var text = $(this).data('copy') || '';
-      if(!text){ return; }
-      if(navigator && navigator.clipboard && navigator.clipboard.writeText){
-        navigator.clipboard.writeText(text).then(function(){}, function(){});
-      } else {
-        var $tmp = $('<input>');
-        $('body').append($tmp);
-        $tmp.val(text).select();
-        document.execCommand('copy');
-        $tmp.remove();
-      }
-      var $btn = $(this);
-      var original = $btn.text();
-      $btn.text((window.mmgwcPR && mmgwcPR.copySuccess) ? mmgwcPR.copySuccess : 'Copied');
-      setTimeout(function(){ $btn.text(original); }, 1200);
-    });
-
-    // Product rows
-    $('#mmgwc-pr-add-product').on('click', function(){
-      var $table = $('#mmgwc-pr-products tbody');
-      var $first = $table.find('tr.mmgwc-pr-row:first');
-      var $clone = $first.clone();
-      $clone.find('select').val('').trigger('change');
-      $clone.find('input[type=number]').val('1');
-      $table.append($clone);
-      reindexRows($('#mmgwc-pr-products tbody'), 'tr.mmgwc-pr-row', 'products');
-      initEnhanced($clone);
-    });
-
-    $(document).on('click', '.mmgwc-pr-remove', function(){
-      var $row = $(this).closest('tr');
-      var $tbody = $('#mmgwc-pr-products tbody');
-      if($tbody.find('tr.mmgwc-pr-row').length <= 1){
-        $row.find('select').val('').trigger('change');
-        $row.find('input[type=number]').val('1');
-        return;
-      }
-      $row.remove();
-      reindexRows($('#mmgwc-pr-products tbody'), 'tr.mmgwc-pr-row', 'products');
-    });
-
-    // Custom item rows
-    $('#mmgwc-pr-add-custom').on('click', function(){
-      var $table = $('#mmgwc-pr-custom tbody');
-      var $first = $table.find('tr.mmgwc-pr-custom-row:first');
-      var $clone = $first.clone();
-      $clone.find('input').val('');
-      $table.append($clone);
-      reindexRows($('#mmgwc-pr-custom tbody'), 'tr.mmgwc-pr-custom-row', 'custom_items');
-    });
-
-    $(document).on('click', '.mmgwc-pr-remove-custom', function(){
-      var $row = $(this).closest('tr');
-      var $tbody = $('#mmgwc-pr-custom tbody');
-      if($tbody.find('tr.mmgwc-pr-custom-row').length <= 1){
-        $row.find('input').val('');
-        return;
-      }
-      $row.remove();
-      reindexRows($('#mmgwc-pr-custom tbody'), 'tr.mmgwc-pr-custom-row', 'custom_items');
-    });
-
-    initEnhanced($(document));
+    $('#mmgwc-pr-add-product').on('click', function(){ addRow('mmgwc-pr-products', 'mmgwc-pr-product-template', 'products'); });
+    $('#mmgwc-pr-add-custom').on('click', function(){ addRow('mmgwc-pr-custom', 'mmgwc-pr-custom-template', 'custom_items'); });
+    $(document).on('click', '.mmgwc-pr-remove', function(){ removeRow($(this), 'products'); });
+    $(document).on('click', '.mmgwc-pr-remove-custom', function(){ removeRow($(this), 'custom_items'); });
+    $(document.body).trigger('wc-enhanced-select-init');
   });
 
 })(jQuery);
