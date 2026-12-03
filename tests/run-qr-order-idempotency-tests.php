@@ -127,6 +127,14 @@ $one_time_again = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $one
 qr_order_check( $one_time_again === $one_time_order, 'A paid one-time QR cannot create a second order.' );
 qr_order_check( count( $GLOBALS['qr_test_orders'] ) === 3, 'The one-time QR remains bound to exactly one order.' );
 
+$one_time_order->paid = false;
+$one_time_order->set_status( 'cancelled' );
+$after_cancel = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $one_time_token, $one_time, 600 );
+qr_order_check( $after_cancel instanceof QR_Test_Order && $after_cancel !== $one_time_order, 'A cancelled payment does not close the link.' );
+$after_cancel->set_status( 'refunded' );
+$after_refund = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $one_time_token, $one_time, 600 );
+qr_order_check( $after_refund === $after_cancel, 'A refunded one-time payment keeps the link closed.' );
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "{$failures} of {$tests} QR order-idempotency tests failed.\n" );
 	exit( 1 );

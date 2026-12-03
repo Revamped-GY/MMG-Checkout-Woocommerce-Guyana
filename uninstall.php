@@ -12,73 +12,101 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
-global $wpdb;
+/**
+ * Remove the plugin's data from the current site.
+ */
+function mmgwc_uninstall_site(): void {
+	global $wpdb;
 
-// Unschedule every per-order approval check, regardless of its arguments.
-if ( function_exists( 'wp_unschedule_hook' ) ) {
-	wp_unschedule_hook( 'mmgwc_check_initiated_payment' );
-	wp_unschedule_hook( 'mmgwc_process_hosted_callback' );
-}
-if ( function_exists( 'as_unschedule_all_actions' ) ) {
-	as_unschedule_all_actions( 'mmgwc_check_initiated_payment' );
-}
+	// Unschedule every per-order approval check, regardless of its arguments.
+	if ( function_exists( 'wp_unschedule_hook' ) ) {
+		wp_unschedule_hook( 'mmgwc_check_initiated_payment' );
+		wp_unschedule_hook( 'mmgwc_process_hosted_callback' );
+	}
+	if ( function_exists( 'as_unschedule_all_actions' ) ) {
+		as_unschedule_all_actions( 'mmgwc_check_initiated_payment' );
+	}
 
-// Drop plugin options.
-$options_to_delete = array(
-	'woocommerce_mmg_checkout_settings',
-	'mmgwc_subscriptions_settings',
-	'mmgwc_feature_flags',
-	'mmgwc_version',
-	'mmgwc_qr_templates_index',
-);
-foreach ( $options_to_delete as $opt ) {
-	delete_option( $opt );
-	delete_site_option( $opt );
-}
+	// Drop plugin options.
+	$options_to_delete = array(
+		'woocommerce_mmg_checkout_settings',
+		'woocommerce_mmg_initiated_settings',
+		'mmgwc_subscriptions_settings',
+		'mmgwc_feature_flags',
+		'mmgwc_version',
+		'mmgwc_qr_templates_index',
+	);
+	foreach ( $options_to_delete as $opt ) {
+		delete_option( $opt );
+		delete_site_option( $opt );
+	}
 
-// Delete cached transients created by the plugin.
-$transient_prefixes = array( 'mmgwc_', '_transient_mmgwc_', '_transient_timeout_mmgwc_', '_site_transient_mmgwc_', '_site_transient_timeout_mmgwc_' );
-foreach ( $transient_prefixes as $prefix ) {
-	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( $prefix ) . '%' ) );
-}
+	foreach ( array( 'mmgwc_update_info_v3', 'mmgwc_update_failed' ) as $name ) {
+		delete_site_transient( $name );
+	}
 
-// Drop the subscriptions table (schema is recreated on next activation).
-$table = $wpdb->prefix . 'mmgwc_subscriptions';
-// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+	// Delete the plugin's log files.
+	$logging = '\\Automattic\\WooCommerce\\Utilities\\LoggingUtil';
+	$uploads = wp_upload_dir( null, false );
+	$log_dir = method_exists( $logging, 'get_log_directory' ) ? (string) $logging::get_log_directory( false ) : (string) $uploads['basedir'] . '/wc-logs/';
+	foreach ( (array) glob( trailingslashit( $log_dir ) . 'mmg-checkout-woocommerce-*.log' ) as $file ) {
+		wp_delete_file( (string) $file );
+	}
 
-// Unschedule any pending cron events.
-foreach ( array( 'mmgwc_rotate_logs', 'mmgwc_subscriptions_cron' ) as $hook ) {
-	wp_clear_scheduled_hook( $hook );
-}
+	// Delete cached transients created by the plugin.
+	$transient_prefixes = array( 'mmgwc_', '_transient_mmgwc_', '_transient_timeout_mmgwc_', '_site_transient_mmgwc_', '_site_transient_timeout_mmgwc_' );
+	foreach ( $transient_prefixes as $prefix ) {
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( $prefix ) . '%' ) );
+	}
 
-// Remove custom capabilities from every role.
-$custom_caps = array(
-	'mmgwc_access_menu',
-	'mmgwc_access_settings',
-	'mmgwc_access_importer',
-	'mmgwc_access_order_tools',
-	'mmgwc_access_diagnostics',
-	'mmgwc_access_exports',
-	'mmgwc_access_analytics',
-	'mmgwc_access_payment_requests',
-	'mmgwc_access_qr_payments',
-	'mmgwc_access_subscriptions',
-	'mmgwc_access_support_bundle',
-	'mmgwc_access_logs',
-	'mmgwc_access_help',
-	'mmgwc_manage_features',
-	'mmgwc_manage_roles',
-);
-$roles = wp_roles();
-if ( $roles && isset( $roles->roles ) && is_array( $roles->roles ) ) {
-	foreach ( array_keys( $roles->roles ) as $role_key ) {
-		$role = get_role( $role_key );
-		if ( ! $role ) { continue; }
-		foreach ( $custom_caps as $cap ) {
-			if ( $role->has_cap( $cap ) ) {
-				$role->remove_cap( $cap );
+	// Drop the subscriptions table (schema is recreated on next activation).
+	$table = $wpdb->prefix . 'mmgwc_subscriptions';
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+
+	// Unschedule any pending cron events.
+	foreach ( array( 'mmgwc_rotate_logs', 'mmgwc_subscriptions_cron' ) as $hook ) {
+		wp_clear_scheduled_hook( $hook );
+	}
+
+	// Remove custom capabilities from every role.
+	$custom_caps = array(
+		'mmgwc_access_menu',
+		'mmgwc_access_settings',
+		'mmgwc_access_importer',
+		'mmgwc_access_order_tools',
+		'mmgwc_access_diagnostics',
+		'mmgwc_access_exports',
+		'mmgwc_access_analytics',
+		'mmgwc_access_payment_requests',
+		'mmgwc_access_qr_payments',
+		'mmgwc_access_subscriptions',
+		'mmgwc_access_support_bundle',
+		'mmgwc_access_logs',
+		'mmgwc_access_help',
+		'mmgwc_manage_features',
+		'mmgwc_manage_roles',
+	);
+	$roles = wp_roles();
+	if ( $roles && isset( $roles->roles ) && is_array( $roles->roles ) ) {
+		foreach ( array_keys( $roles->roles ) as $role_key ) {
+			$role = get_role( $role_key );
+			if ( ! $role ) { continue; }
+			foreach ( $custom_caps as $cap ) {
+				if ( $role->has_cap( $cap ) ) {
+					$role->remove_cap( $cap );
+				}
 			}
 		}
 	}
+}
+
+if ( is_multisite() ) {
+	foreach ( get_sites( array( 'fields' => 'ids', 'number' => 0 ) ) as $mmgwc_site_id ) {
+		switch_to_blog( (int) $mmgwc_site_id );
+		mmgwc_uninstall_site();
+		restore_current_blog();
+	}
+} else {
+	mmgwc_uninstall_site();
 }

@@ -224,6 +224,21 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 	}
 
 	/**
+	 * Save one value through the plugin's own storage. WooCommerce's version would
+	 * load all stored credentials on every page of the site.
+	 */
+	public function update_option( $key, $value = '' ) {
+		if ( empty( $this->settings ) ) {
+			$this->init_settings();
+		}
+		$this->settings[ $key ] = $value;
+		if ( $key === 'enabled' ) {
+			$this->enabled = $value === 'yes' ? 'yes' : 'no';
+		}
+		return MMGWC_Settings::update_partial_checked( array( $key => $value ) );
+	}
+
+	/**
 	 * Keep large credential fields out of the autoloaded option set when the
 	 * installed WordPress version supports changing autoload safely.
 	 */
@@ -376,10 +391,10 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 					'description' => 'Turn this on while solving a problem. Keys and passwords are removed from the log.',
 				),
 				'log_retention_days' => array(
-					'title' => 'Keep detailed logs for',
+					'title' => 'Keep logs for',
 					'type' => 'select',
 					'default' => '14',
-					'description' => 'Logs are kept for 2 days when detailed logs are off.',
+					'description' => 'Older MMG log files are deleted.',
 					'options' => array(
 						'7' => '7 days',
 						'14' => '14 days',
@@ -586,6 +601,12 @@ private function maybe_migrate_checkout_urls(): void {
 				'result'   => 'success',
 				'redirect' => $this->get_return_url( $order ),
 			);
+		}
+
+		$closed = MMGWC_Payment_Context::closed_link_message( $order );
+		if ( $closed !== '' ) {
+			wc_add_notice( $closed, 'error' );
+			return array( 'result' => 'failure' );
 		}
 
 		try {
@@ -948,8 +969,72 @@ private function maybe_migrate_checkout_urls(): void {
 	public static function init_background_callbacks(): void {
 		add_action( self::HOSTED_CALLBACK_HOOK, array( __CLASS__, 'process_queued_callback' ), 10, 1 );
 		if ( (string) get_option( self::HOSTED_CALLBACK_QUEUE_MARKER, 'no' ) === 'yes' ) {
-			add_action( 'init', array( __CLASS__, 'recover_queued_callbacks' ), 1 );
+			add_action( 'init', array( __CLASS__, 'recover_in_background' ), 1 );
 		}
+	}
+
+	/**
+	 * Scheduled jobs normally do this work. Recovery only replaces lost ones, so
+	 * shoppers' page views do not pay for it.
+	 */
+	public static function recover_in_background(): void {
+		if ( MMGWC_Payment_Context::should_recover( 'callbacks' ) ) {
+			self::recover_queued_callbacks();
+		}
+	}
+
+	/**
+	 * Remove old checkout session records. MMG cannot return to a checkout this
+	 * old, and a busy store would otherwise collect them for ever.
+	 */
+	public static function delete_old_checkout_sessions(): void {
+		$offset = 0;
+		for ( $page = 0; $page < 20; $page++ ) {
+			$keys = MMGWC_Atomic_Option::keys_with_prefix( self::HOSTED_SESSION_PREFIX, 100, $offset );
+			if ( empty( $keys ) ) {
+				return;
+			}
+			foreach ( $keys as $key ) {
+				$value = MMGWC_Atomic_Option::reserved_value( $key );
+				$session = is_string( $value ) ? json_decode( $value, true ) : null;
+				$age = is_array( $session ) ? time() - (int) ( $session['created_at'] ?? time() ) : 0;
+				if ( $age < 90 * DAY_IN_SECONDS ) {
+					// Records are in creation order, so the rest are newer.
+					return;
+				}
+				$order = wc_get_order( (int) ( $session['order_id'] ?? 0 ) );
+				if ( $age < 180 * DAY_IN_SECONDS && $order instanceof WC_Order && $order->needs_payment() ) {
+					$offset++;
+					continue;
+				}
+				MMGWC_Atomic_Option::delete_if_owned( $key, $value );
+			}
+		}
+	}
+
+	/**
+	 * Add an order note unless the same note is already the last one of its kind.
+	 * Reloading MMG's return address must not fill the order with copies.
+	 */
+	private static function add_note_once( WC_Order $order, string $note ): void {
+		$fingerprint = md5( $note );
+		if ( (string) $order->get_meta( '_mmgwc_last_callback_note' ) === $fingerprint ) {
+			return;
+		}
+		$order->update_meta_data( '_mmgwc_last_callback_note', $fingerprint );
+		$order->save();
+		$order->add_order_note( $note );
+	}
+
+	/**
+	 * Where a customer can try again after a payment that did not complete.
+	 */
+	private function retry_url( WC_Order $order ): string {
+		if ( $order->needs_payment() ) {
+			return $order->get_checkout_payment_url( true );
+		}
+		$cart = function_exists( 'WC' ) && isset( WC()->cart ) ? WC()->cart : null;
+		return is_object( $cart ) && ! $cart->is_empty() ? wc_get_checkout_url() : $this->get_return_url( $order );
 	}
 
 	public static function recover_queued_callbacks(): void {
@@ -1346,7 +1431,7 @@ private function maybe_migrate_checkout_urls(): void {
 					$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'failed:callback_correlation' );
 					$order->save();
 				}
-				$order->add_order_note( 'MMG callback was rejected because its order correlation or credential mode did not match.' );
+				self::add_note_once( $order, 'MMG callback was rejected because its order correlation or credential mode did not match.' );
 				$this->add_customer_notice( 'The MMG response could not be verified. Please contact the store before trying again.', 'error' );
 				return $order->is_paid() || in_array( (string) $order->get_status(), array( 'refunded', 'trash' ), true )
 					? $this->get_return_url( $order )
@@ -1357,16 +1442,29 @@ private function maybe_migrate_checkout_urls(): void {
 			// A late failure, timeout or cancellation must never downgrade an order
 			// that another verified callback or trusted workflow already paid.
 			if ( ( $order->is_paid() || in_array( (string) $order->get_status(), array( 'refunded', 'trash', 'cancelled', 'failed' ), true ) ) && $type !== 'success' ) {
-				if ( $type !== 'success' ) {
-					$order->add_order_note( 'A late MMG ' . sanitize_key( $type ) . ' callback was ignored because the order was already paid or closed.' );
-				}
+				self::add_note_once( $order, 'A late MMG ' . sanitize_key( $type ) . ' callback was ignored because the order was already paid or closed.' );
 				return $this->get_return_url( $order );
 			}
 
 			if ( ! $is_current_session && $type !== 'success' ) {
-				$order->add_order_note( 'A non-success callback from an earlier MMG checkout session was recorded without changing the current payment session.' );
+				self::add_note_once( $order, 'A non-success callback from an earlier MMG checkout session was recorded without changing the current payment session.' );
 				$this->add_customer_notice( 'That MMG attempt did not complete. Return to checkout to use the latest payment session.', 'notice' );
 				return $order->get_checkout_payment_url( true );
+			}
+
+			// The customer reloaded the return page of a payment that is already recorded.
+			$processed_transaction_id = trim( (string) $order->get_meta( MMGWC_META_PROCESSED_TXN_ID ) );
+			if ( $type === 'success' && $txn_id !== '' && hash_equals( $processed_transaction_id, $txn_id ) && ( $order->is_paid() || $order->get_status() === 'refunded' ) ) {
+				return $this->get_return_url( $order );
+			}
+
+			// Test money must never pay an order in a store that has gone live.
+			if ( $type === 'success' && $order_mode === 'sandbox' && $this->get_mode() === 'live' && ! $order->is_paid() ) {
+				$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'review:sandbox_on_live' );
+				$order->save();
+				self::add_note_once( $order, 'An MMG test payment completed after the store switched to Live. No real money was received, so the order was not marked as paid.' );
+				$this->add_customer_notice( 'That was a test payment, so the order is not paid. Please pay again.', 'notice' );
+				return $this->retry_url( $order );
 			}
 
 			$order->update_meta_data( MMGWC_META_RESULT_CODE, is_scalar( $result_code ) ? (string) $result_code : '' );
@@ -1538,7 +1636,7 @@ private function maybe_migrate_checkout_urls(): void {
 				$order->update_status( $cancel_status, 'MMG payment cancelled: ' . $details );
 				$this->clear_checkout_session_meta( $order );
 				$this->add_customer_notice( 'Payment cancelled. You can try again.', 'notice' );
-				return $order->get_checkout_payment_url( true );
+				return $this->retry_url( $order );
 			}
 
 			if ( $type === 'timeout' ) {
@@ -1546,14 +1644,14 @@ private function maybe_migrate_checkout_urls(): void {
 				$order->update_status( $timeout_status, 'MMG payment timed out: ' . $details );
 				$this->clear_checkout_session_meta( $order );
 				$this->add_customer_notice( 'Payment timed out. Please try again.', 'error' );
-				return $order->get_checkout_payment_url( true );
+				return $this->retry_url( $order );
 			}
 
 			$failed_status = self::safe_unpaid_status( MMGWC_Settings::get( 'status_failed', 'failed' ), 'failed' );
 			$order->update_status( $failed_status, sprintf( 'MMG payment not completed. Code: %s. Message: %s', $rc, $rm_text ) );
 			$this->clear_checkout_session_meta( $order );
 			$this->add_customer_notice( 'Payment failed. Please try again.', 'error' );
-			return $order->get_checkout_payment_url( true );
+			return $this->retry_url( $order );
 		} finally {
 			MMGWC_Payment_Verifier::release_order_lock( $order_id );
 		}
@@ -1637,14 +1735,13 @@ private function maybe_migrate_checkout_urls(): void {
 		if ( ! $order instanceof WC_Order ) {
 			return;
 		}
+		// The checkout session ID stays private. It ties MMG's answer to this order.
 		$txn_id = $order->get_meta( MMGWC_META_TXN_ID );
-		if ( ! $txn_id ) {
+		if ( ! $txn_id || ! $order->is_paid() ) {
 			return;
 		}
-		$merchant_txn = $order->get_meta( MMGWC_META_MERCHANT_TXN_ID );
 		echo '<section class="woocommerce-mmg-details"><h2>MMG Payment</h2>';
-		echo '<p>Merchant Transaction ID: ' . esc_html( (string) $merchant_txn ) . '<br>';
-		echo 'Transaction ID: ' . esc_html( (string) $txn_id ) . '</p>';
+		echo '<p>Transaction ID: ' . esc_html( (string) $txn_id ) . '</p>';
 
 		$orig_cur = (string) $order->get_meta( MMGWC_META_ORIGINAL_CURRENCY );
 		if ( $orig_cur !== '' && strtoupper( $orig_cur ) !== 'GYD' ) {

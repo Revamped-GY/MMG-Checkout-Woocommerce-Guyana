@@ -127,6 +127,25 @@ MMGWC_Callback::init();
 MMGWC_Maintenance::init();
 MMGWC_Checkout_Compat::init();
 
+// Encrypt credentials on every save, including saves through the WooCommerce
+// REST API and other plugins.
+add_filter( 'pre_update_option_' . MMGWC_SETTINGS_OPTION_KEY, function( $value ) {
+	return is_array( $value ) ? MMGWC_Settings::encrypt_protected( $value ) : $value;
+} );
+
+// The REST API lists every gateway setting. Credentials never leave the site.
+add_filter( 'woocommerce_rest_prepare_payment_gateway', function( $response, $gateway ) {
+	if ( ! is_object( $gateway ) || ( $gateway->id ?? '' ) !== 'mmg_checkout' || ! is_array( $response->data['settings'] ?? null ) ) {
+		return $response;
+	}
+	foreach ( MMGWC_Secure_Store::protected_keys() as $key ) {
+		if ( isset( $response->data['settings'][ $key ]['value'] ) ) {
+			$response->data['settings'][ $key ]['value'] = '';
+		}
+	}
+	return $response;
+}, 10, 2 );
+
 // Flush rewrite rules once after updates, and keep admin caps in sync.
 add_action( 'admin_init', function() {
 	if ( ! is_admin() ) { return; }
@@ -136,6 +155,14 @@ add_action( 'admin_init', function() {
 	$stored = get_option( 'mmgwc_version' );
 	if ( $stored !== MMGWC_VERSION ) {
 		flush_rewrite_rules();
+		// Encrypts credentials that were saved before the plugin encrypted them.
+		$settings = MMGWC_Settings::get_all();
+		if ( ! empty( $settings ) ) {
+			MMGWC_Settings::update_all( $settings );
+			if ( function_exists( 'wp_set_option_autoload' ) ) {
+				wp_set_option_autoload( MMGWC_SETTINGS_OPTION_KEY, false );
+			}
+		}
 		update_option( 'mmgwc_version', MMGWC_VERSION, false );
 	}
 } );
@@ -228,6 +255,7 @@ add_action( 'plugins_loaded', function() {
 		$gateways[] = 'WC_Gateway_MMGWC_Initiated';
 		return $gateways;
 	} );
+	add_action( 'wp', array( 'MMGWC_Payment_Context', 'block_closed_pay_page' ), 5 );
 	WC_Gateway_MMGWC::init_background_callbacks();
 	MMGWC_Initiated_Payments::init();
 	// WooCommerce Blocks integration is bootstrapped earlier for Blocks compatibility.

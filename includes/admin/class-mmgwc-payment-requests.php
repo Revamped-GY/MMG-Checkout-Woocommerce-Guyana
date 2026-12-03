@@ -8,6 +8,11 @@ final class MMGWC_Payment_Requests {
 	private const CAP = 'mmgwc_access_payment_requests';
 
 	public static function init(): void {
+		// These run on the store's order-pay page. A changed price must be set
+		// before WooCommerce takes the payment at priority 20.
+		add_action( 'wp', array( __CLASS__, 'refresh_prices_on_pay_page' ), 6 );
+		add_filter( 'woocommerce_available_payment_gateways', array( __CLASS__, 'filter_available_gateways' ), 20, 1 );
+
 		if ( ! is_admin() ) {
 			return;
 		}
@@ -16,12 +21,6 @@ final class MMGWC_Payment_Requests {
 		add_action( 'admin_post_mmgwc_send_payment_request', array( __CLASS__, 'handle_send_request' ) );
 
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue_assets' ) );
-
-		// Restrict payment methods on pay-for-order page for MMG payment requests.
-		add_filter( 'woocommerce_available_payment_gateways', array( __CLASS__, 'filter_available_gateways' ), 20, 1 );
-
-		// Block expired payment requests.
-		add_action( 'wp_loaded', array( __CLASS__, 'maybe_block_expired_pay_link' ), 9 );
 	}
 
 	public static function enqueue_assets( string $hook ): void {
@@ -553,7 +552,17 @@ final class MMGWC_Payment_Requests {
 		return $expires_at <= 0 || time() <= $expires_at;
 	}
 
-	
+	/**
+	 * "Lock prices" off: use today's product prices the first time the customer
+	 * opens the link.
+	 */
+	public static function refresh_prices_on_pay_page(): void {
+		$order = MMGWC_Payment_Context::pay_page_order();
+		if ( $order && (string) $order->get_meta( MMGWC_META_PAYMENT_REQUEST ) === 'yes' ) {
+			self::maybe_refresh_prices_on_pay_page( $order );
+		}
+	}
+
 	private static function maybe_refresh_prices_on_pay_page( WC_Order $order ): void {
 		$lock = (string) $order->get_meta( MMGWC_META_PR_LOCK_PRICES );
 		if ( $lock !== 'no' ) {
@@ -563,7 +572,7 @@ final class MMGWC_Payment_Requests {
 			return;
 		}
 		$refreshed = (string) $order->get_meta( '_mmg_payment_request_prices_refreshed_at' );
-		if ( $refreshed !== '' ) {
+		if ( $refreshed !== '' || (string) $order->get_meta( MMGWC_META_MERCHANT_TXN_ID ) !== '' ) {
 			return;
 		}
 
@@ -576,11 +585,10 @@ final class MMGWC_Payment_Requests {
 				continue;
 			}
 			$qty = max( 1, (int) $item->get_quantity() );
-			$price = (float) $product->get_price();
-			if ( $price <= 0 ) {
+			if ( (float) $product->get_price() <= 0 ) {
 				continue;
 			}
-			$line_total = $price * $qty;
+			$line_total = (float) wc_get_price_excluding_tax( $product, array( 'qty' => $qty, 'order' => $order ) );
 			$item->set_subtotal( $line_total );
 			$item->set_total( $line_total );
 			$item->save();
@@ -591,7 +599,7 @@ final class MMGWC_Payment_Requests {
 		$order->save();
 	}
 
-public static function filter_available_gateways( $gateways ) {
+	public static function filter_available_gateways( $gateways ) {
 		if ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url( 'order-pay' ) ) {
 			return $gateways;
 		}
@@ -616,47 +624,5 @@ public static function filter_available_gateways( $gateways ) {
 		}
 
 		return $gateways;
-	}
-
-	public static function maybe_block_expired_pay_link(): void {
-		if ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url( 'order-pay' ) ) {
-			return;
-		}
-
-		$order_id = absint( get_query_var( 'order-pay' ) );
-		if ( ! $order_id ) {
-			return;
-		}
-
-		$order = wc_get_order( $order_id );
-		if ( ! $order ) {
-			return;
-		}
-
-		if ( (string) $order->get_meta( MMGWC_META_PAYMENT_REQUEST ) !== 'yes' ) {
-			return;
-		}
-
-		self::maybe_refresh_prices_on_pay_page( $order );
-
-		$expires_at = (int) $order->get_meta( MMGWC_META_PR_EXPIRES_AT );
-		if ( ! $expires_at ) {
-			return;
-		}
-
-		if ( time() <= $expires_at ) {
-			return;
-		}
-
-		if ( ! in_array( $order->get_status(), array( 'pending', 'failed' ), true ) ) {
-			return;
-		}
-
-		if ( function_exists( 'wc_add_notice' ) ) {
-			wc_add_notice( 'Invoice expired, contact the store.', 'error' );
-		}
-
-		wp_safe_redirect( home_url( '/' ) );
-		exit;
 	}
 }

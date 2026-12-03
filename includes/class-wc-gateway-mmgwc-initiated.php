@@ -51,6 +51,7 @@ final class WC_Gateway_MMGWC_Initiated extends WC_Payment_Gateway {
 		$config = MMGWC_Settings::get_config( MMGWC_Settings::get_mode() );
 		return empty( MMGWC_Payment_Verifier::missing_api_fields( $config ) )
 			&& trim( (string) ( $config['credit_account_id'] ?? '' ) ) !== ''
+			&& MMGWC_API::sign_in_pause_reason( $config ) === ''
 			&& MMGWC_Payment_Context::can_process_currency( MMGWC_Payment_Context::current_checkout_currency() );
 	}
 
@@ -104,6 +105,12 @@ final class WC_Gateway_MMGWC_Initiated extends WC_Payment_Gateway {
 				'result' => 'success',
 				'redirect' => $this->get_return_url( $order ),
 			);
+		}
+
+		$closed = MMGWC_Payment_Context::closed_link_message( $order );
+		if ( $closed !== '' ) {
+			wc_add_notice( $closed, 'error' );
+			return array( 'result' => 'failure' );
 		}
 
 		$phone = isset( $_POST['mmgwc_initiated_phone'] ) ? wc_clean( wp_unslash( (string) $_POST['mmgwc_initiated_phone'] ) ) : '';

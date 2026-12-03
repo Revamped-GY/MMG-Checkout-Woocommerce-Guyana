@@ -35,7 +35,7 @@ You will get an acknowledgement within five working days. If the issue is confir
 
 - Keep `MMGWC_LIVE_PRIVATE_KEY` and the other live credentials out of the database where possible by defining them as constants in `wp-config.php`. The Diagnostics page lists every supported constant.
 - Run WordPress and WooCommerce on the latest stable releases. Keep PHP on a supported branch.
-- Limit which roles can access the Importer, Logs, Features Manager and Role Manager pages. They are limited to administrators by default.
+- Limit which roles can access the Importer, Logs, Features Manager and Role Manager pages. Only administrators can change who has this access.
 - Review the access tokens, webhook secrets and API credentials any other plugin holds. Compromise of a different plugin can still expose payment data on the same site.
 
 ## What the plugin already does
@@ -49,6 +49,9 @@ You will get an acknowledgement within five working days. If the issue is confir
 - Returns a single generic error for any decryption failure to avoid oracle leakage.
 - Uses POST plus a nonce or an exact order-key capability for state-changing customer and admin actions, so authorisation values do not leak in referer or browser history.
 - Treats all customer and webhook input as untrusted.
+- Keeps credentials out of WooCommerce REST API responses and encrypts them on every save.
+- Pauses MMG sign-ins after a rejection and limits app approval requests for each phone and address.
+- Refuses exchange rates outside a fixed range or far from the last good rate.
 
 ## WooCommerce concurrency boundary
 

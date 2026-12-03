@@ -13,6 +13,7 @@ final class MMGWC_Logger {
 		'access_token', 'refresh_token',
 		'x-wss-token', 'x-wss-mkey', 'x-wss-msecret', 'x-api-key',
 		'authorization', 'auth',
+		'wss_mkey', 'wss_msecret', 'api_wss_mkey', 'api_wss_msecret', 'x-wss-mid',
 	);
 
 	/**
@@ -41,8 +42,21 @@ final class MMGWC_Logger {
 		self::logger()->error( $message, self::with_source( self::sanitize_context( $context ) ) );
 	}
 
+	/**
+	 * Write a warning at most once a minute. Visitors can trigger these without
+	 * signing in, so they must not push useful entries out of the log.
+	 */
+	public static function warning_once_a_minute( string $message ): void {
+		$key = 'mmgwc_log_' . md5( $message );
+		if ( get_transient( $key ) ) {
+			return;
+		}
+		set_transient( $key, 1, MINUTE_IN_SECONDS );
+		self::warning( $message );
+	}
+
 	private static function with_source( array $context ): array {
-		return array_merge( array( 'source' => MMGWC_LOG_SOURCE ), $context );
+		return array_merge( $context, array( 'source' => MMGWC_LOG_SOURCE ) );
 	}
 
 	/**

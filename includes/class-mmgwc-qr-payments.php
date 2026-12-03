@@ -135,15 +135,13 @@ final class MMGWC_QR_Payments {
 		$order_id = isset( $tpl['order_id'] ) ? absint( $tpl['order_id'] ) : 0;
 		$order = $order_id ? wc_get_order( $order_id ) : false;
 
-		if ( $order && $order->is_paid() ) {
-			if ( $one_time === 'yes' ) {
-				self::render_public_message( 'This invoice is already paid. Thank you.' );
-				return;
-			}
-			// A reusable link issues its next order only after the previous one is
-			// paid. Repeated requests reuse one active unpaid order.
-			$order = false;
+		if ( $order && $one_time === 'yes' && ( $order->is_paid() || $order->get_status() === 'refunded' ) ) {
+			self::render_public_message( 'This invoice is already paid. Thank you.' );
+			return;
 		}
+		// Repeated requests reuse one open order. A paid order on a reusable link,
+		// or a cancelled one, is replaced.
+		$order = self::reusable_order( $tpl );
 
 		if ( $expires_at && $now > $expires_at ) {
 			self::render_public_message( 'This payment link has expired. Please request a new one.' );
@@ -362,16 +360,17 @@ final class MMGWC_QR_Payments {
 	}
 
 	/**
-	 * The template's current order, unless it is a paid order on a link that
-	 * takes more than one payment. Such a link needs a new order.
+	 * The template's current order, unless the link needs a new one: after a
+	 * payment on a link that takes more than one, or after a cancelled payment.
 	 */
 	private static function reusable_order( array $tpl ) {
 		$order_id = absint( $tpl['order_id'] ?? 0 );
 		$order = $order_id > 0 && function_exists( 'wc_get_order' ) ? wc_get_order( $order_id ) : false;
-		if ( ! $order || ( $order->is_paid() && (string) ( $tpl['one_time'] ?? 'yes' ) !== 'yes' ) ) {
+		if ( ! $order || in_array( (string) $order->get_status(), array( 'cancelled', 'trash' ), true ) ) {
 			return false;
 		}
-		return $order;
+		$settled = $order->is_paid() || $order->get_status() === 'refunded';
+		return $settled && (string) ( $tpl['one_time'] ?? 'yes' ) !== 'yes' ? false : $order;
 	}
 
 	private static function validate_template( array $tpl ) {

@@ -27,6 +27,29 @@ All notable changes to MMG Checkout for WooCommerce are recorded here. The forma
 - A locked or rejected MMG API sign-in is reported to the store, and the customer is asked to choose another way to pay.
 - A one-time QR link reuses its unpaid order when two requests arrive together.
 - The Logs page finds the log file on current WooCommerce versions without a deprecation notice.
+- An expired payment request or renewal link no longer takes payment, and payment requests accept MMG only. With **Lock prices** off, the customer sees current prices the first time the link is opened. These options existed before but did not take effect on the store.
+- A cancelled payment no longer closes a QR link, and the customer returns to a page where they can pay again.
+- Checkout keeps working with the last good exchange rate for up to seven days when the rate feed is down.
+- Logs are kept for the number of days chosen in Settings, also when detailed logs are off.
+- Renewal reminders are no longer held back when a store has more than 500 overdue subscriptions.
+
+### Security
+
+- Credentials are encrypted on every save, including saves through the WooCommerce REST API, and the REST API no longer returns them. Values stored before encryption existed are encrypted after the update.
+- Credentials are no longer loaded on every page after a switch is changed in the WooCommerce payments list.
+- My Invoices and My Subscriptions show only records linked to the signed-in account. A matching email address is not enough.
+- A purchase with another customer's email address cannot change that customer's subscription.
+- Sign-ins to MMG pause for 15 minutes after MMG rejects or locks the account, so shoppers cannot keep it locked.
+- App approval requests are limited to five for one phone and 20 for one address in ten minutes.
+- A test payment that finishes after the store goes live does not pay the order.
+- Exchange rates that move more than 15% from the last good rate are refused until an administrator refreshes the rate. An order that converts to zero GYD cannot be paid.
+- Order pages show the MMG transaction ID only after payment and never the checkout session ID.
+- CSV exports keep a name with a quotation mark and a backslash in one cell.
+- Only administrators can grant access to Settings and the Support Bundle. A role manager without that right leaves restricted access as it is.
+- The updater accepts packages only from this repository's releases, refuses older versions and waits 15 minutes after a failed check.
+- Support bundles are deleted from the server when a download is cancelled, and more secret formats are removed from them.
+- Uninstalling removes the data from every site of a network, with the MMG log files.
+- Reloading MMG's return address no longer repeats the lookup or the order notes, and old checkout session records are deleted after 90 days.
 
 ## [2.16.3] - 2026-11-07
 

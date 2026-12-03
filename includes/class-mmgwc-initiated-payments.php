@@ -15,6 +15,7 @@ final class MMGWC_Initiated_Payments {
 	private const CRON_HOOK = 'mmgwc_check_initiated_payment';
 	private const ACTION_GROUP = 'mmg-checkout';
 	private const START_LOCK_TTL = 90;
+	private const REQUEST_WINDOW = 600;
 	private const SCHEDULE_LOCK_TTL = 30;
 	private const SCHEDULING_DISABLED_OPTION = 'mmgwc_initiated_scheduling_disabled';
 	private const PENDING_PREFIX = 'mmgwc_initiated_pending_';
@@ -28,8 +29,43 @@ final class MMGWC_Initiated_Payments {
 		add_action( 'wp_ajax_nopriv_mmgwc_initiated_status', array( __CLASS__, 'ajax_status' ) );
 		add_action( 'woocommerce_thankyou_mmg_initiated', array( __CLASS__, 'render_customer_status' ), 10, 1 );
 		if ( (string) get_option( self::PENDING_MARKER, 'no' ) === 'yes' ) {
-			add_action( 'init', array( __CLASS__, 'recover_pending_orders' ), 1 );
+			add_action( 'init', array( __CLASS__, 'recover_in_background' ), 1 );
 		}
+	}
+
+	public static function recover_in_background(): void {
+		if ( MMGWC_Payment_Context::should_recover( 'approvals' ) ) {
+			self::recover_pending_orders();
+		}
+	}
+
+	/**
+	 * Limit how often approval requests are sent to one phone and from one address,
+	 * so that the store cannot be used to pester other people's phones.
+	 */
+	private static function request_limit_reached( string $customer_account ): bool {
+		$address = class_exists( 'WC_Geolocation' ) ? (string) WC_Geolocation::get_ip_address() : '';
+		$limits = (array) apply_filters( 'mmgwc_initiated_request_limits', array( 'phone' => 5, 'address' => 20 ) );
+		$subjects = array( 'phone' => $customer_account, 'address' => $address );
+		$counts = array();
+		foreach ( $subjects as $type => $subject ) {
+			$limit = (int) ( $limits[ $type ] ?? 0 );
+			if ( $subject === '' || $limit <= 0 ) {
+				continue;
+			}
+			$key = 'mmgwc_approval_' . $type . '_' . substr( hash_hmac( 'sha256', $subject, wp_salt( 'nonce' ) ), 0, 24 );
+			$saved = get_transient( $key );
+			$saved = is_array( $saved ) && ( time() - (int) $saved['since'] ) < self::REQUEST_WINDOW ? $saved : array( 'since' => time(), 'count' => 0 );
+			if ( (int) $saved['count'] >= $limit ) {
+				return true;
+			}
+			$saved['count']++;
+			$counts[ $key ] = $saved;
+		}
+		foreach ( $counts as $key => $saved ) {
+			set_transient( $key, $saved, self::REQUEST_WINDOW );
+		}
+		return false;
 	}
 
 	public static function activate(): void {
@@ -84,6 +120,10 @@ final class MMGWC_Initiated_Payments {
 		$existing = self::existing_request_result( $order );
 		if ( $existing !== null ) {
 			return $existing;
+		}
+
+		if ( self::request_limit_reached( $customer_account ) ) {
+			return new WP_Error( 'mmgwc_initiated_limit', 'Too many MMG app requests were sent. Wait ten minutes or choose another way to pay.' );
 		}
 
 		if ( ! self::acquire_start_lock( (int) $order->get_id() ) ) {
@@ -315,7 +355,11 @@ final class MMGWC_Initiated_Payments {
 		}
 		$payment_method_changed = $order->get_payment_method() !== 'mmg_initiated';
 		$stored_status = strtolower( trim( (string) $order->get_meta( MMGWC_META_INITIATED_STATUS ) ) );
-		if ( in_array( $stored_status, array( 'initiating', 'initiation_uncertain', 'verification_failed', 'review', 'payment_confirmed_review' ), true ) ) {
+		if ( $stored_status === 'initiating' ) {
+			// The request is still being sent. Leave its tracking record alone.
+			return self::pending_state( $order );
+		}
+		if ( in_array( $stored_status, array( 'initiation_uncertain', 'verification_failed', 'review', 'payment_confirmed_review' ), true ) ) {
 			self::unschedule_order( $order_id );
 			return self::pending_state( $order );
 		}
@@ -579,12 +623,10 @@ final class MMGWC_Initiated_Payments {
 		$order_id = isset( $_POST['order_id'] ) ? absint( wp_unslash( $_POST['order_id'] ) ) : 0;
 		$order_key = isset( $_POST['order_key'] ) ? wc_clean( wp_unslash( (string) $_POST['order_key'] ) ) : '';
 		$order = $order_id > 0 ? wc_get_order( $order_id ) : false;
-		if ( ! $order instanceof WC_Order || $order->get_payment_method() !== 'mmg_initiated' ) {
-			wp_send_json_error( array( 'message' => 'Order not found.' ), 404 );
-		}
-		$expected_key = (string) $order->get_order_key();
+		// One answer for every case, so order numbers cannot be probed.
+		$expected_key = $order instanceof WC_Order && $order->get_payment_method() === 'mmg_initiated' ? (string) $order->get_order_key() : '';
 		if ( $order_key === '' || $expected_key === '' || ! hash_equals( $expected_key, $order_key ) ) {
-			wp_send_json_error( array( 'message' => 'Order access could not be verified.' ), 403 );
+			wp_send_json_error( array( 'message' => 'Order not found.' ), 404 );
 		}
 
 		$status = self::check_order( $order_id, true, false );

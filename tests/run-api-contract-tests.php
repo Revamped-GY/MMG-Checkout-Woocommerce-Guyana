@@ -149,6 +149,10 @@ $locked = invoke_initiated_api( $login_config );
 api_check( is_wp_error( $locked ) && $locked->get_error_code() === 'mmgwc_initiated_account_locked', 'A provider account lock is reported before any payment request is sent.' );
 api_check( count( $GLOBALS['mmgwc_api_requests'] ) === 1, 'A locked account performs only the token request.' );
 
+$again = invoke_initiated_api( $login_config );
+api_check( is_wp_error( $again ) && $again->get_error_code() === 'mmgwc_initiated_account_locked', 'The next request reports the same lock.' );
+api_check( count( $GLOBALS['mmgwc_api_requests'] ) === 1, 'A locked account is not signed in to again during the pause.' );
+
 api_reset_remote(
 	array(
 		api_response( 422, array( 'statusCode' => '102', 'message' => 'INVALID_CREDENTIALS' ) ),

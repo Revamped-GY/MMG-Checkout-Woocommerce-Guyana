@@ -94,6 +94,13 @@ Keys and passwords are encrypted in your WordPress database. You can also set th
 * A one-time QR link reuses its unpaid order when two people open it at the same moment.
 * Every field on the admin pages has a label for screen readers.
 * The Logs page works with current WooCommerce versions.
+* Expired payment requests and renewal links no longer take payment. Payment requests accept MMG only.
+* A cancelled payment no longer closes a QR link.
+* Security: credentials are encrypted on every save and are never returned by the WooCommerce REST API.
+* Security: My Invoices and My Subscriptions show only records linked to the signed-in account.
+* Security: MMG sign-ins pause after a rejection and app approval requests are limited.
+* Security: test payments cannot pay orders in a live store and unusual exchange rates are refused.
+* Security: safer CSV exports, staff access, updates and uninstall.
 * Tested with WooCommerce 11.3.
 
 = 2.16.3 =
@@ -130,4 +137,4 @@ Older versions are listed in the [full changelog](https://github.com/Revamped-GY
 == Upgrade Notice ==
 
 = 2.17.0 =
-New settings page that saves without reloading. Your saved settings and MMG account details are kept.
+New settings page and a security update. Your saved settings and MMG account details are kept.

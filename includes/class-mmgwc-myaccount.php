@@ -67,7 +67,11 @@ final class MMGWC_MyAccount {
 	}
 
 	
-	private static function get_invoice_orders_for_user( int $user_id, string $email, int $limit = 20 ): array {
+	/**
+	 * Only orders the store linked to this account. WooCommerce does not check
+	 * account email addresses, so a matching address proves nothing.
+	 */
+	private static function get_invoice_orders_for_user( int $user_id, int $limit = 20 ): array {
 		$ids = array();
 
 		if ( $user_id > 0 ) {
@@ -82,21 +86,6 @@ final class MMGWC_MyAccount {
 			) );
 			if ( is_array( $orders ) ) {
 				$ids = array_merge( $ids, $orders );
-			}
-		}
-
-		if ( $email !== '' ) {
-			$orders2 = wc_get_orders( array(
-				'billing_email' => $email,
-				'limit'         => $limit,
-				'orderby'       => 'date',
-				'order'         => 'DESC',
-				'return'        => 'ids',
-				'meta_key'      => MMGWC_META_PAYMENT_REQUEST,
-				'meta_value'    => 'yes',
-			) );
-			if ( is_array( $orders2 ) ) {
-				$ids = array_merge( $ids, $orders2 );
 			}
 		}
 
@@ -145,9 +134,6 @@ public static function handle_subscription_actions(): void {
 		return;
 	}
 
-	$user = wp_get_current_user();
-	$email = $user ? $user->user_email : '';
-
 	if ( $action === 'renew' ) {
 		$pay_url = MMGWC_Subscriptions::customer_get_renewal_payment_url( $sub_id, get_current_user_id() );
 		if ( is_string( $pay_url ) && $pay_url !== '' ) {
@@ -156,10 +142,10 @@ public static function handle_subscription_actions(): void {
 		}
 		wc_add_notice( 'Unable to prepare the renewal. Please try again.', 'error' );
 	} elseif ( $action === 'pause' ) {
-		$ok = MMGWC_Subscriptions::customer_set_status( $sub_id, get_current_user_id(), (string) $email, 'paused' );
+		$ok = MMGWC_Subscriptions::customer_set_status( $sub_id, get_current_user_id(), 'paused' );
 		wc_add_notice( $ok ? 'Subscription paused.' : 'Unable to pause this subscription.', $ok ? 'success' : 'error' );
 	} elseif ( $action === 'resume' ) {
-		$ok = MMGWC_Subscriptions::customer_set_status( $sub_id, get_current_user_id(), (string) $email, 'active' );
+		$ok = MMGWC_Subscriptions::customer_set_status( $sub_id, get_current_user_id(), 'active' );
 		wc_add_notice( $ok ? 'Subscription resumed.' : 'Unable to resume this subscription.', $ok ? 'success' : 'error' );
 	} else {
 		return;
@@ -177,9 +163,8 @@ public static function render_invoices(): void {
 
 		$user = wp_get_current_user();
 		$user_id = absint( $user->ID );
-		$email = sanitize_email( (string) $user->user_email );
 
-		$orders = self::get_invoice_orders_for_user( $user_id, $email, 50 );
+		$orders = self::get_invoice_orders_for_user( $user_id, 50 );
 
 		echo '<h3>' . esc_html__( 'My Invoices', 'mmg-checkout-woocommerce' ) . '</h3>';
 		echo '<p>' . esc_html__( 'These are invoices created by the store that you can pay via MMG.', 'mmg-checkout-woocommerce' ) . '</p>';
@@ -234,9 +219,8 @@ public static function render_invoices(): void {
 
 		$user = wp_get_current_user();
 		$user_id = absint( $user->ID );
-		$email = sanitize_email( (string) $user->user_email );
 
-		$subs = MMGWC_Subscriptions::get_customer_subscriptions( $user_id, $email );
+		$subs = MMGWC_Subscriptions::get_customer_subscriptions( $user_id );
 
 		echo '<h3>' . esc_html__( 'My Subscriptions', 'mmg-checkout-woocommerce' ) . '</h3>';
 		echo '<p>' . esc_html__( 'These are reminder based renewals. They are not automatic charges.', 'mmg-checkout-woocommerce' ) . '</p>';
@@ -294,7 +278,7 @@ public static function render_invoices(): void {
 			if ( in_array( $status, array( 'active', 'due', 'overdue' ), true ) ) {
 				$render_action_form( 'renew', __( 'Renew', 'mmg-checkout-woocommerce' ) );
 				$render_action_form( 'pause', __( 'Pause', 'mmg-checkout-woocommerce' ) );
-			} elseif ( in_array( $status, array( 'paused', 'stopped' ), true ) ) {
+			} elseif ( $status === 'paused' ) {
 				$render_action_form( 'resume', __( 'Resume', 'mmg-checkout-woocommerce' ) );
 			}
 

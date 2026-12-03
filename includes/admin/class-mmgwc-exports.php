@@ -116,8 +116,8 @@ final class MMGWC_Exports {
 	 */
 	private static function csv_safe( $value ): string {
 		$v = is_scalar( $value ) || $value === null ? (string) $value : wp_json_encode( $value );
-		if ( $v === '' ) {
-			return '';
+		if ( $v === '' || is_numeric( $v ) ) {
+			return $v;
 		}
 		$first = $v[0];
 		if ( $first === '=' || $first === '+' || $first === '-' || $first === '@' || $first === "\t" || $first === "\r" || $first === "\n" ) {
@@ -128,8 +128,8 @@ final class MMGWC_Exports {
 
 	private static function csv_row( $handle, array $row ): void {
 		$safe = array_map( array( __CLASS__, 'csv_safe' ), $row );
-		// PHP 8.4 deprecates leaving out the escape character.
-		fputcsv( $handle, $safe, ',', '"', '\\' );
+		// No escape character: spreadsheets read \" as the end of a cell.
+		fputcsv( $handle, $safe, ',', '"', '' );
 	}
 
 	private static function order_matches_customer( WC_Order $order, int $customer_id, string $customer_email ): bool {

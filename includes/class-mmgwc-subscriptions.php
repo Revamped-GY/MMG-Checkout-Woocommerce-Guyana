@@ -124,7 +124,7 @@ final class MMGWC_Subscriptions {
 		if ( ! is_array( $gateways ) ) {
 			return $gateways;
 		}
-		if ( ! function_exists( 'is_order_pay_page' ) || ! is_order_pay_page() ) {
+		if ( ! function_exists( 'is_checkout_pay_page' ) || ! is_checkout_pay_page() ) {
 			return $gateways;
 		}
 
@@ -143,9 +143,6 @@ final class MMGWC_Subscriptions {
 			return $gateways;
 		}
 		if ( ! self::is_active_renewal_order( $order ) ) {
-			if ( function_exists( 'wc_add_notice' ) ) {
-				wc_add_notice( 'This renewal link has expired or was replaced. Please create a new renewal from My Account.', 'error' );
-			}
 			return array();
 		}
 
@@ -279,6 +276,7 @@ final class MMGWC_Subscriptions {
 			$next_due = self::add_interval( $paid_dt, $config['interval_type'], $config['interval_count'] );
 
 			self::upsert_subscription( array(
+				'subscription_id'   => (string) $order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) === 'yes' ? absint( $order->get_meta( MMGWC_META_SUBSCRIPTION_ID ) ) : 0,
 				'user_id'           => $customer_id,
 				'email'             => $email,
 				'product_id'         => $product_id,
@@ -373,16 +371,28 @@ private static function compute_missed_cycles( string $due_mysql, string $today_
 
 		$existing = null;
 
-		if ( $user_id > 0 ) {
+		// A paid renewal belongs to the subscription it was created for.
+		$renewed_id = absint( $data['subscription_id'] ?? 0 );
+		if ( $renewed_id > 0 ) {
+			$existing = $wpdb->get_row( $wpdb->prepare(
+				"SELECT * FROM {$table} WHERE id = %d AND product_id = %d LIMIT 1",
+				$renewed_id, $product_id
+			) );
+			$user_id = $existing ? absint( $existing->user_id ) : $user_id;
+		}
+
+		if ( ! $existing && $user_id > 0 ) {
 			$existing = $wpdb->get_row( $wpdb->prepare(
 				"SELECT * FROM {$table} WHERE user_id = %d AND product_id = %d AND variation_id = %d LIMIT 1",
 				$user_id, $product_id, $variation_id
 			) );
 		}
 
+		// Anyone can type an email address at checkout, so it never matches a
+		// subscription that belongs to an account.
 		if ( ! $existing ) {
 			$existing = $wpdb->get_row( $wpdb->prepare(
-				"SELECT * FROM {$table} WHERE email = %s AND product_id = %d AND variation_id = %d LIMIT 1",
+				"SELECT * FROM {$table} WHERE email = %s AND product_id = %d AND variation_id = %d AND (user_id IS NULL OR user_id = 0) LIMIT 1",
 				$email, $product_id, $variation_id
 			) );
 		}
@@ -435,34 +445,16 @@ private static function compute_missed_cycles( string $due_mysql, string $today_
 	}
 
 	
-	public static function get_customer_subscriptions( int $user_id, string $email ): array {
+	public static function get_customer_subscriptions( int $user_id ): array {
 		global $wpdb;
 		$table = self::table_name();
 
-		$user_id = absint( $user_id );
-		$email   = sanitize_email( $email );
-
-		$where  = array();
-		$params = array();
-
-		if ( $user_id > 0 ) {
-			$where[]  = 'user_id = %d';
-			$params[] = $user_id;
-		}
-		if ( $email !== '' ) {
-			$where[]  = 'email = %s';
-			$params[] = $email;
-		}
-
-		if ( empty( $where ) ) {
+		if ( $user_id <= 0 ) {
 			return array();
 		}
 
-		$where_sql = '(' . implode( ' OR ', $where ) . ')';
-
-		$sql = "SELECT * FROM {$table} WHERE {$where_sql} ORDER BY next_due ASC, id DESC LIMIT 200";
 		$rows = $wpdb->get_results(
-			$wpdb->prepare( $sql, ...$params ),
+			$wpdb->prepare( "SELECT * FROM {$table} WHERE user_id = %d ORDER BY next_due ASC, id DESC LIMIT 200", $user_id ),
 			ARRAY_A
 		);
 
@@ -632,19 +624,27 @@ public static function get_subscriptions( array $args = array() ): array {
 	}
 
 	private static function run_cron_inner(): void {
-		$settings = self::get_settings();
 		global $wpdb;
 		$table = self::table_name();
 
-		// Active, due, or overdue only (paused/cancelled/stopped skipped).
-		$rows = $wpdb->get_results(
-			"SELECT * FROM {$table} WHERE status IN ('active','due','overdue') AND next_due IS NOT NULL ORDER BY next_due ASC LIMIT 500",
-			ARRAY_A
-		);
-		if ( ! is_array( $rows ) ) {
-			return;
-		}
+		// Active, due, or overdue only (paused/cancelled/stopped skipped). Pages of
+		// 200 so that old overdue rows cannot hold back newer reminders.
+		$after_id = 0;
+		do {
+			$rows = $wpdb->get_results(
+				$wpdb->prepare( "SELECT * FROM {$table} WHERE id > %d AND status IN ('active','due','overdue') AND next_due IS NOT NULL ORDER BY id ASC LIMIT 200", $after_id ),
+				ARRAY_A
+			);
+			$rows = is_array( $rows ) ? $rows : array();
+			self::process_due_rows( $rows );
+			$last = end( $rows );
+			$after_id = is_array( $last ) ? absint( $last['id'] ?? 0 ) : 0;
+		} while ( count( $rows ) === 200 && $after_id > 0 );
+	}
 
+	private static function process_due_rows( array $rows ): void {
+		global $wpdb;
+		$settings = self::get_settings();
 		$today = new DateTime( current_time( 'Y-m-d' ) );
 
 		foreach ( $rows as $sub ) {
@@ -747,7 +747,6 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 			self::meta_save( $id, $meta );
 
 			// Count attempts for reminders (especially after due).
-			global $wpdb;
 			$wpdb->update( self::table_name(), array(
 				'attempts' => $attempts + 1,
 				'updated_at' => current_time( 'mysql' ),
@@ -835,7 +834,6 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 			MMGWC_Logger::warning( 'Subscription reminder email failed to send', array(
 				'subscription_id' => $id,
 				'order_id' => $order_id,
-				'email' => $email,
 			) );
 			return false;
 		}
@@ -843,7 +841,6 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 		MMGWC_Logger::info( 'Subscription reminder email sent', array(
 			'subscription_id' => $id,
 			'order_id' => $order_id,
-			'email' => $email,
 			'stage' => $stage,
 		) );
 
@@ -986,7 +983,7 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 		return absint( $order->get_id() );
 	}
 
-	private static function is_active_renewal_order( $order ): bool {
+	public static function is_active_renewal_order( $order ): bool {
 		if ( ! is_object( $order ) || ! method_exists( $order, 'get_id' ) || ! method_exists( $order, 'get_meta' ) ) {
 			return false;
 		}
@@ -1072,13 +1069,12 @@ public static function set_lock_price( int $subscription_id, bool $lock ): void 
 	$wpdb->update( $table, $fields, array( 'id' => $subscription_id ) );
 }
 
-public static function customer_set_status( int $subscription_id, int $user_id, string $email, string $status ): bool {
+public static function customer_set_status( int $subscription_id, int $user_id, string $status ): bool {
 	$subscription_id = absint( $subscription_id );
 	$user_id = absint( $user_id );
-	$email = sanitize_email( $email );
 	$status = sanitize_text_field( $status );
 
-	if ( $subscription_id <= 0 || $user_id <= 0 || $email === '' ) {
+	if ( $subscription_id <= 0 || $user_id <= 0 ) {
 		return false;
 	}
 	if ( ! in_array( $status, array( 'paused', 'active' ), true ) ) {
@@ -1095,6 +1091,12 @@ public static function customer_set_status( int $subscription_id, int $user_id, 
 	// shows My Subscriptions to logged-in users, and email-only matching is too weak as an
 	// authorisation primary key.
 	if ( ! self::customer_owns_subscription( $sub, $user_id ) ) {
+		return false;
+	}
+
+	// Customers may resume what they paused, not what the store stopped.
+	$allowed_from = $status === 'active' ? array( 'paused' ) : array( 'active', 'due', 'overdue' );
+	if ( ! in_array( (string) ( $sub['status'] ?? '' ), $allowed_from, true ) ) {
 		return false;
 	}
 
@@ -1165,12 +1167,12 @@ public static function export_subscribers_csv(): void {
 		$safe = array();
 		foreach ( $row as $value ) {
 			$value = is_scalar( $value ) || $value === null ? (string) $value : (string) wp_json_encode( $value );
-			if ( $value !== '' && in_array( $value[0], array( '=', '+', '-', '@', "\t", "\r", "\n" ), true ) ) {
+			if ( $value !== '' && ! is_numeric( $value ) && in_array( $value[0], array( '=', '+', '-', '@', "\t", "\r", "\n" ), true ) ) {
 				$value = "'" . $value;
 			}
 			$safe[] = $value;
 		}
-		// PHP 8.4 deprecates leaving out the escape character.
-		fputcsv( $handle, $safe, ',', '"', '\\' );
+		// No escape character: spreadsheets read \" as the end of a cell.
+		fputcsv( $handle, $safe, ',', '"', '' );
 	}
 }

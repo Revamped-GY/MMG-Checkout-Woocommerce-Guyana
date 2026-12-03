@@ -571,6 +571,10 @@ final class MMGWC_Importer {
 			return array();
 		}
 
+		// PHP reads ";" as a comment even inside an unquoted value, which would cut a
+		// secret short. A comment has a space before it.
+		$cfg = (string) preg_replace( '/^([ \t]*[^=;#\[\s][^=\r\n]*=[ \t]*)([^"\'\s][^"\s]*;[^"\s]*)[ \t]*$/m', '$1"$2"', $cfg );
+
 		// setup.cfg is INI-like. Prefer parse_ini_string with sections.
 		$data = @parse_ini_string( $cfg, true, INI_SCANNER_RAW );
 		if ( is_array( $data ) ) {

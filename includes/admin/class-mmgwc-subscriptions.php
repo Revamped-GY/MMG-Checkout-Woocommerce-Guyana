@@ -216,9 +216,6 @@ final class MMGWC_Subscriptions_Admin {
 			$sub = array();
 		}
 
-		$send_url = wp_nonce_url( admin_url( 'admin-post.php?action=mmgwc_subscriptions_send_now&id=' . $id ), 'mmgwc_subs_send_' . $id );
-		$out[] = '<a class="button" href="' . esc_url( $send_url ) . '">Send reminder</a>';
-
 		$render_post_button = static function ( string $label, string $action, array $fields, string $nonce_action, string $extra_class = '' ) {
 			$nonce = wp_create_nonce( $nonce_action );
 			$html  = '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block">';
@@ -231,6 +228,8 @@ final class MMGWC_Subscriptions_Admin {
 			$html .= '</form>';
 			return $html;
 		};
+
+		$out[] = $render_post_button( 'Send reminder', 'mmgwc_subscriptions_send_now', array( 'id' => (string) $id ), 'mmgwc_subs_send_' . $id );
 
 		$lock_price = absint( $sub['lock_price'] ?? 0 ) === 1;
 		$out[] = $render_post_button(
@@ -361,7 +360,7 @@ final class MMGWC_Subscriptions_Admin {
 		if ( ! current_user_can( self::CAP ) ) {
 			wp_die( 'Forbidden' );
 		}
-		$id = isset( $_GET['id'] ) ? absint( $_GET['id'] ) : 0;
+		$id = isset( $_POST['id'] ) ? absint( $_POST['id'] ) : 0;
 		check_admin_referer( 'mmgwc_subs_send_' . $id );
 
 		if ( $id > 0 ) {
@@ -432,12 +431,13 @@ final class MMGWC_Subscriptions_Admin {
 		check_admin_referer( 'mmgwc_subs_bulk_product' );
 
 		$product_id = isset( $_POST['product_id'] ) ? absint( $_POST['product_id'] ) : 0;
-		if ( $product_id <= 0 ) {
+		if ( $product_id <= 0 || ! wc_get_product( $product_id ) ) {
 			wp_safe_redirect( admin_url( 'admin.php?page=mmgwc-subscriptions&mmgwc_notice=select_product' ) );
 			exit;
 		}
 
 		$interval_type = isset( $_POST['interval_type'] ) ? sanitize_text_field( wp_unslash( $_POST['interval_type'] ) ) : 'month';
+		$interval_type = in_array( $interval_type, array( 'week', 'month', 'year' ), true ) ? $interval_type : 'month';
 		$interval_count = isset( $_POST['interval_count'] ) ? max( 1, absint( $_POST['interval_count'] ) ) : 1;
 		$reminders = isset( $_POST['reminders'] ) ? sanitize_text_field( wp_unslash( $_POST['reminders'] ) ) : '7,1,0,-3';
 		$grace_days = isset( $_POST['grace_days'] ) ? max( 0, absint( $_POST['grace_days'] ) ) : 3;

@@ -83,6 +83,13 @@ final class MMGWC_Support_Bundle {
 		}
 		$tmp = rtrim( $sys_tmp, '/\\' ) . DIRECTORY_SEPARATOR . $filename;
 
+		// Also runs when the download is cancelled part-way.
+		register_shutdown_function( static function () use ( $tmp ) {
+			if ( is_file( $tmp ) ) {
+				@unlink( $tmp );
+			}
+		} );
+
 		$zip = new ZipArchive();
 		$opened = $zip->open( $tmp, ZipArchive::CREATE | ZipArchive::OVERWRITE );
 		if ( true !== $opened ) {
@@ -136,8 +143,6 @@ final class MMGWC_Support_Bundle {
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		readfile( $tmp );
-
-		@unlink( $tmp );
 		exit;
 	}
 
@@ -373,7 +378,7 @@ final class MMGWC_Support_Bundle {
 	}
 
 	private static function redact_text( string $text ): string {
-		$secret_key = '(?:token|access[-_]?token|refresh[-_]?token|api[-_]?key|x[-_]api[-_]?key|secret[-_]?key|client[-_]?secret|password|api[-_]?password|(?:x[-_])?wss[-_]?(?:token|mkey|msecret)|private[-_]?key|public[-_]?key|authorization)';
+		$secret_key = '(?:token|access[-_]?token|refresh[-_]?token|api[-_]?key|x[-_]api[-_]?key|secret[-_]?key|client[-_]?secret|secret|password|api[-_]?password|(?:x[-_])?wss[-_]?(?:token|mkey|msecret)|private[-_]?key|public[-_]?key|authorization)';
 
 		// URLs and path-style callback tokens can appear in older log entries.
 		$text = preg_replace( '/([?&]' . $secret_key . '=)[^&\s]+/i', '$1[redacted]', $text ) ?? $text;
@@ -384,7 +389,8 @@ final class MMGWC_Support_Bundle {
 
 		// JSON, PHP-style and plain key/value log formats. Quoted values are
 		// handled first so a secret containing spaces is removed in full.
-		$text = preg_replace( '/([\"\']?' . $secret_key . '[\"\']?\s*[:=]\s*)([\"\'])(.*?)\2/i', '$1$2[redacted]$2', $text ) ?? $text;
+		$text = preg_replace( '/(\\\\"' . $secret_key . '\\\\"\s*:\s*\\\\")(?:(?!\\\\").)*/i', '$1[redacted]', $text ) ?? $text;
+		$text = preg_replace( '/([\"\']?' . $secret_key . '[\"\']?\s*[:=]\s*)([\"\'])((?:\\\\.|(?!\2).)*)\2/i', '$1$2[redacted]$2', $text ) ?? $text;
 		$text = preg_replace( '/(' . $secret_key . '\s*[:=]\s*)[^\s,;\"\']+/i', '$1[redacted]', $text ) ?? $text;
 
 		// Key material may be logged across several lines.
