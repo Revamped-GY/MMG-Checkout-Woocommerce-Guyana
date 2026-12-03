@@ -40,26 +40,16 @@ final class MMGWC_Initiated_Payments {
 	}
 
 	/**
-	 * A visitor can send any X-Forwarded-For header, so it counts only when the
-	 * request comes from a proxy on the same machine or private network.
-	 */
-	private static function client_address(): string {
-		$address = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( (string) $_SERVER['REMOTE_ADDR'] ) ) : '';
-		if ( class_exists( 'WC_Geolocation' ) && filter_var( $address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) === false ) {
-			$address = (string) WC_Geolocation::get_ip_address();
-		}
-		/** Filter the visitor's address on a store behind a public proxy. */
-		return (string) apply_filters( 'mmgwc_client_address', $address );
-	}
-
-	/**
 	 * Limit how often approval requests are sent to one phone and from one address,
-	 * so that the store cannot be used to pester other people's phones.
+	 * so that the store cannot be used to pester other people's phones. A visitor can
+	 * invent the forwarded address, so the connection itself has a limit as well. It
+	 * is higher because all customers may arrive through one proxy.
 	 */
 	private static function request_limit_reached( string $customer_account ): bool {
-		$address = self::client_address();
-		$limits = (array) apply_filters( 'mmgwc_initiated_request_limits', array( 'phone' => 5, 'address' => 20 ) );
-		$subjects = array( 'phone' => $customer_account, 'address' => $address );
+		$address = class_exists( 'WC_Geolocation' ) ? (string) WC_Geolocation::get_ip_address() : '';
+		$connection = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( (string) $_SERVER['REMOTE_ADDR'] ) ) : '';
+		$limits = (array) apply_filters( 'mmgwc_initiated_request_limits', array( 'phone' => 5, 'address' => 20, 'connection' => 100 ) );
+		$subjects = array( 'phone' => $customer_account, 'address' => $address, 'connection' => $connection );
 		$counts = array();
 		foreach ( $subjects as $type => $subject ) {
 			$limit = (int) ( $limits[ $type ] ?? 0 );

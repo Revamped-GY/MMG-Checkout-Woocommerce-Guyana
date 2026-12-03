@@ -95,7 +95,7 @@ Keys and passwords are encrypted in your WordPress database. You can also set th
 * Every field on the admin pages has a label for screen readers.
 * The Logs page works with current WooCommerce versions.
 * Expired payment requests and renewal links no longer take payment. Payment requests accept MMG only.
-* A cancelled payment no longer closes a QR link, a payment request or a renewal link, and the customer returns to a page with a payment button.
+* A cancelled payment no longer closes a QR link, a payment request, a renewal link or an order created by staff.
 * Security: credentials are encrypted on every save and are never returned by the WooCommerce REST API.
 * Security: My Invoices and My Subscriptions show only records linked to the signed-in account.
 * Security: MMG sign-ins pause after a rejection and app approval requests are limited.

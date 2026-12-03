@@ -1033,10 +1033,6 @@ private function maybe_migrate_checkout_urls(): void {
 		if ( $order->needs_payment() ) {
 			return $order->get_checkout_payment_url();
 		}
-		$qr_link = class_exists( 'MMGWC_QR_Payments' ) ? MMGWC_QR_Payments::retry_link( $order ) : '';
-		if ( $qr_link !== '' ) {
-			return $qr_link;
-		}
 		$cart = function_exists( 'WC' ) && isset( WC()->cart ) ? WC()->cart : null;
 		return is_object( $cart ) && ! $cart->is_empty() ? wc_get_checkout_url() : $this->get_return_url( $order );
 	}
@@ -1445,7 +1441,7 @@ private function maybe_migrate_checkout_urls(): void {
 			$is_current_session = $current_merchant_transaction_id !== '' && hash_equals( $current_merchant_transaction_id, $response_merchant_transaction_id );
 			// A late failure, timeout or cancellation must never downgrade an order
 			// that another verified callback or trusted workflow already paid.
-			if ( ( $order->is_paid() || in_array( (string) $order->get_status(), array( 'refunded', 'trash', 'cancelled', 'failed' ), true ) ) && $type !== 'success' ) {
+			if ( ( $order->is_paid() || in_array( (string) $order->get_status(), array( 'refunded', 'trash', 'cancelled' ), true ) ) && $type !== 'success' ) {
 				self::add_note_once( $order, 'A late MMG ' . sanitize_key( $type ) . ' callback was ignored because the order was already paid or closed.' );
 				return $this->get_return_url( $order );
 			}

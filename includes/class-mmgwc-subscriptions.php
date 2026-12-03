@@ -146,8 +146,9 @@ final class MMGWC_Subscriptions {
 			return array();
 		}
 
-		// Only allow MMG on renewal pay pages.
-		return MMGWC_Payment_Context::only_mmg_gateways( $gateways );
+		// Hosted checkout only. A renewal that waits for an app approval could be
+		// replaced by the next reminder and paid twice.
+		return array_intersect_key( $gateways, array( 'mmg_checkout' => true ) );
 	}
 
 	private static function product_subscription_config( int $product_id ): array {

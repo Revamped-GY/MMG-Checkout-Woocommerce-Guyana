@@ -363,6 +363,12 @@ final class MMGWC_QR_Payments {
 			return false;
 		}
 		$settled = $order->is_paid() || $order->get_status() === 'refunded';
+		// Anyone with the link can pay, so an unpaid order opened by one signed-in
+		// customer must not stay locked to that account.
+		if ( ! $settled && $order->get_customer_id() > 0 && $order->get_customer_id() !== get_current_user_id() ) {
+			$order->set_customer_id( 0 );
+			$order->save();
+		}
 		return $settled && (string) ( $tpl['one_time'] ?? 'yes' ) !== 'yes' ? false : $order;
 	}
 
@@ -386,14 +392,6 @@ final class MMGWC_QR_Payments {
 			return new WP_Error( 'mmgwc_qr_bad_type', 'Invalid QR payment type.' );
 		}
 		return true;
-	}
-
-	/**
-	 * The QR link an order came from, while the link is still open.
-	 */
-	public static function retry_link( $order ): string {
-		$token = (string) $order->get_meta( '_mmgwc_qr_token' );
-		return $token !== '' && is_array( self::get_template( $token ) ) ? self::public_link( $token ) : '';
 	}
 
 	/**

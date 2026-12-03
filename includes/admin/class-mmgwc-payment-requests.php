@@ -621,6 +621,6 @@ final class MMGWC_Payment_Requests {
 			return $gateways;
 		}
 
-		return MMGWC_Payment_Context::only_mmg_gateways( $gateways );
+		return array_intersect_key( $gateways, array( 'mmg_checkout' => true, 'mmg_initiated' => true ) );
 	}
 }

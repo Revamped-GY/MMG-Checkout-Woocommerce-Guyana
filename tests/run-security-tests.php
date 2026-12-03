@@ -82,8 +82,7 @@ security_check( feed_rate( 1.0, 'usd', true ) === null || feed_rate( 1.0, 'usd',
 $options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - 8 * DAY_IN_SECONDS;
 security_check( feed_rate( 0.0 ) === null, 'A rate older than seven days is not used.' );
 $options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - 400 * DAY_IN_SECONDS;
-security_check( feed_rate( 260.0 ) === null, 'A large move is refused however old the last good rate is.' );
-security_check( feed_rate( 209.0, 'usd', true ) === 209.0, 'Refresh rate sets a new starting point.' );
+security_check( feed_rate( 260.0 ) === 260.0, 'A rate that was last used more than 30 days ago does not block the currency.' );
 security_check( feed_rate( 230.0, 'eur' ) === 230.0, 'Other currencies use the general limits.' );
 
 // Credentials on a site that still has the sample keys.

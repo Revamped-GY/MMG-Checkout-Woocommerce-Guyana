@@ -381,6 +381,9 @@ final class MMGWC_Support_Bundle {
 		$secret_key = '(?:token|access[-_]?token|refresh[-_]?token|api[-_]?key|x[-_]api[-_]?key|secret[-_]?key|client[-_]?secret|secret|password|api[-_]?password|(?:x[-_])?wss[-_]?(?:token|mkey|msecret)|private[-_]?key|public[-_]?key|authorization)';
 
 		$patterns = array(
+			// Key material may be logged across several lines. This runs first because the
+			// rules below would remove the marker that it looks for.
+			'/-----BEGIN [^-]+-----[^-]*+(?:-(?!----END )[^-]*+)*+(?:-----END [^-]+-----|$)/' => '[redacted-pem]',
 			// URLs and path-style callback tokens can appear in older log entries.
 			'/([?&]' . $secret_key . '=)[^&\s]+/i' => '$1[redacted]',
 			'/mmg-checkout\/[A-Za-z0-9\-_\.]+/' => 'mmg-checkout/[redacted]',
@@ -393,8 +396,6 @@ final class MMGWC_Support_Bundle {
 			'/(\\\\"' . $secret_key . '\\\\"\s*:\s*\\\\")(?:[^\\\\\r\n]|\\\\(?!"))*+/i' => '$1[redacted]',
 			'/([\"\']?' . $secret_key . '[\"\']?\s*[:=]\s*)([\"\'])(?:\\\\.|(?!\2)[^\\\\\r\n])*+(?:\2|\\\\?(?=[\r\n]|$))/i' => '$1$2[redacted]$2',
 			'/(' . $secret_key . '\s*[:=]\s*)[^\s,;\"\']+/i' => '$1[redacted]',
-			// Key material may be logged across several lines.
-			'/-----BEGIN [^-]+-----[^-]*+(?:-(?!----END )[^-]*+)*+(?:-----END [^-]+-----|$)/' => '[redacted-pem]',
 		);
 		foreach ( $patterns as $pattern => $replacement ) {
 			$text = preg_replace( $pattern, $replacement, $text );

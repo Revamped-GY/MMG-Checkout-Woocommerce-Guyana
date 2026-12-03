@@ -64,6 +64,10 @@ support_bundle_check( strpos( $output, '[redacted-pem]' ) !== false, 'Multiline 
 
 $long = str_repeat( 'a\\"b', 100000 ) . 'long-secret-123';
 $private_cut = "-----BEGIN PRIVATE KEY-----\ncut-material-123";
+foreach ( array( '"', "'", '' ) as $quote ) {
+	$assigned = $redact->invoke( null, 'private_key = ' . $quote . $private_key . $quote . "\nnext line" );
+	support_bundle_check( strpos( $assigned, 'private-material-123' ) === false && strpos( $assigned, 'next line' ) !== false, 'A key assigned across several lines is removed.' );
+}
 $started = microtime( true );
 $output = $redact->invoke( null, '"client_secret": "' . $long . '" ' . "\n" . '\\"api_key\\": \\"' . str_repeat( 'x', 400000 ) . 'escaped-secret-123\\" kept' . "\n-----BEGIN PRIVATE KEY-----\n" . str_repeat( 'k', 400000 ) . "pem-secret-123\n-----END PRIVATE KEY-----" );
 support_bundle_check( preg_match( '/long-secret-123|escaped-secret-123|pem-secret-123/', $output ) === 0, 'Very long secrets are removed as well.' );

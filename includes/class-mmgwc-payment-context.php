@@ -124,10 +124,11 @@ final class MMGWC_Payment_Context {
 
 	/**
 	 * The status of an order after MMG reports a cancelled, failed or timed-out
-	 * payment. The link of a payment request or renewal stays usable after it.
+	 * payment. A storefront customer still has the cart. Every other order (payment
+	 * request, renewal, QR link, staff order) only has its link, so it stays payable.
 	 */
 	public static function unpaid_status( WC_Order $order, string $setting, string $fallback ): string {
-		if ( (string) $order->get_meta( MMGWC_META_PAYMENT_REQUEST ) === 'yes' || (string) $order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) === 'yes' ) {
+		if ( ! in_array( (string) $order->get_created_via(), array( 'checkout', 'store-api' ), true ) ) {
 			return 'failed';
 		}
 		return self::safe_unpaid_status( MMGWC_Settings::get( $setting, $fallback ), $fallback );
@@ -138,13 +139,6 @@ final class MMGWC_Payment_Context {
 	 */
 	public static function is_test_payment_on_live_store( WC_Order $order, string $mode ): bool {
 		return $mode === 'sandbox' && MMGWC_Settings::get_mode() === 'live' && ! $order->is_paid();
-	}
-
-	/**
-	 * Both MMG ways to pay, for links that accept MMG only.
-	 */
-	public static function only_mmg_gateways( array $gateways ): array {
-		return array_intersect_key( $gateways, array( 'mmg_checkout' => true, 'mmg_initiated' => true ) );
 	}
 
 	public static function normalise_order_status_slug( $status ): string {

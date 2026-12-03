@@ -31,6 +31,7 @@ final class MMGWC_FX {
 	 */
 	private const LAST_GOOD_OPTION = 'mmgwc_fx_last_good';
 	private const MAX_CHANGE = 0.15;
+	private const COMPARE_DAYS = 30;
 	private const FALLBACK_DAYS = 7;
 
 	/**
@@ -182,7 +183,7 @@ final class MMGWC_FX {
 			}
 		}
 		$last = self::last_good_rate( $from );
-		if ( $accept_large_move || $last === null ) {
+		if ( $accept_large_move || $last === null || ( time() - (int) $last['fetched_at'] ) > self::COMPARE_DAYS * DAY_IN_SECONDS ) {
 			return true;
 		}
 		return abs( $rate - (float) $last['rate'] ) <= self::MAX_CHANGE * (float) $last['rate'];

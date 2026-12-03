@@ -34,6 +34,7 @@ class WC_Order_Item_Fee {
 class QR_Test_Order {
 	private $id;
 	public $paid = false;
+	public $customer_id = 0;
 	private $status = 'pending';
 	private $meta = array();
 	public function __construct( int $id ) { $this->id = $id; }
@@ -48,6 +49,8 @@ class QR_Test_Order {
 	public function get_status(): string { return $this->status; }
 	public function set_status( string $status ): void { $this->status = $status; }
 	public function save(): void {}
+	public function get_customer_id(): int { return $this->customer_id; }
+	public function set_customer_id( int $id ): void { $this->customer_id = $id; }
 	public function delete( bool $force ): void {}
 }
 
@@ -140,9 +143,10 @@ $after_refund = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $one_t
 qr_order_check( $after_refund === $after_cancel, 'A refunded one-time payment keeps the link closed.' );
 
 qr_order_check( strpos( MMGWC_QR_Payments::public_link( $one_time_token ), $one_time_token ) !== false, 'The printed link holds the token, also after an order exists.' );
-qr_order_check( strpos( MMGWC_QR_Payments::retry_link( $after_cancel ), $one_time_token ) !== false, 'A cancelled QR order leads back to its QR link.' );
-unset( $GLOBALS['qr_test_transients'][ 'mmgwc_qr_tpl_' . $one_time_token ] );
-qr_order_check( MMGWC_QR_Payments::retry_link( $after_cancel ) === '', 'A closed QR link is not offered again.' );
+$after_cancel->set_status( 'failed' );
+$after_cancel->customer_id = 7;
+$next_visitor = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $one_time_token, $one_time, 600 );
+qr_order_check( $next_visitor === $after_cancel && $after_cancel->customer_id === 0, 'An unpaid order opened by one customer can be paid by the next person with the link.' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "{$failures} of {$tests} QR order-idempotency tests failed.\n" );
