@@ -40,7 +40,6 @@ final class MMGWC_Role_Manager {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Role Manager' );
 		}
-		echo '<h1>Role Manager</h1>';
 		echo '<p>Control which user roles can access each MMG Checkout feature in WP Admin. By default, only Administrators can see the MMG Checkout menu.</p>';
 		echo '<p><strong>Note:</strong> This controls access to MMG Checkout pages, not customer checkout.</p>';
 		echo '<p><em>For safety, Importer, Logs, Features Manager and Role Manager can only be granted by an Administrator.</em></p>';

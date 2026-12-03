@@ -91,7 +91,6 @@ final class MMGWC_Payment_Requests {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Payment Requests' );
 		}
-		echo '<h1>Payment Requests</h1>';
 		echo '<p>Create and send MMG payment links for invoices using WooCommerce orders. Payment is completed on MMG and confirmed back on your site.</p>';
 
 		if ( $notice === 'created' ) {
@@ -111,7 +110,7 @@ final class MMGWC_Payment_Requests {
 		$statuses = function_exists( 'wc_get_order_statuses' ) ? wc_get_order_statuses() : array();
 		echo '<form method="get" style="margin: 0 0 12px 0">';
 		echo '<input type="hidden" name="page" value="mmgwc-payment-requests" />';
-		echo '<select name="status">';
+		echo '<select name="status" aria-label="Status">';
 		echo '<option value="">All statuses</option>';
 		foreach ( $statuses as $key => $label ) {
 			$slug = str_replace( 'wc-', '', (string) $key );
@@ -207,7 +206,6 @@ final class MMGWC_Payment_Requests {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Create Payment Request' );
 		}
-		echo '<h1>Create Payment Request</h1>';
 		echo '<p>Create an invoice order and send a secure MMG payment link. The customer will pay on MMG and the order will update automatically on your site.</p>';
 
 		$notice = isset( $_GET['mmgwc_notice'] ) ? sanitize_text_field( wp_unslash( $_GET['mmgwc_notice'] ) ) : '';
@@ -243,24 +241,24 @@ final class MMGWC_Payment_Requests {
 		echo '<h2>Customer</h2>';
 		echo '<p>Select an existing customer or enter an email address.</p>';
 
-		echo '<p><label><strong>Existing customer (optional)</strong></label><br>';
-		echo '<select class="wc-customer-search" name="customer_id" data-placeholder="Search customer by email..." data-allow_clear="true" style="width: 360px;"></select>';
+		echo '<p><label for="mmgwc-pr-customer-id"><strong>Existing customer (optional)</strong></label><br>';
+		echo '<select id="mmgwc-pr-customer-id" class="wc-customer-search" name="customer_id" data-placeholder="Search customer by email..." data-allow_clear="true" style="width: 360px;"></select>';
 		echo '</p>';
 
-		echo '<p><label><strong>Customer email (required if no customer selected)</strong></label><br>';
-		echo '<input type="email" name="customer_email" class="regular-text" placeholder="customer@example.com" style="width:360px" />';
+		echo '<p><label for="mmgwc-pr-customer-email"><strong>Customer email (required if no customer selected)</strong></label><br>';
+		echo '<input id="mmgwc-pr-customer-email" type="email" name="customer_email" class="regular-text" placeholder="customer@example.com" style="width:360px" />';
 		echo '</p>';
 
 		echo '<h2>Products</h2>';
 		echo '<p>Add one or more products or variations. Prices are stored on the order at the time you create the request.</p>';
 
 		echo '<table class="widefat striped" id="mmgwc-pr-products" style="max-width:900px">';
-		echo '<thead><tr><th style="width:65%">Product</th><th style="width:15%">Qty</th><th style="width:20%"></th></tr></thead><tbody>';
+		echo '<thead><tr><th style="width:65%">Product</th><th style="width:15%">Qty</th><th style="width:20%"><span class="screen-reader-text">Remove</span></th></tr></thead><tbody>';
 
 		// Row template (one row).
 		echo '<tr class="mmgwc-pr-row">';
-		echo '<td><select class="wc-product-search" name="products[0][product_id]" data-placeholder="Search product..." data-action="woocommerce_json_search_products_and_variations" style="width:100%"></select></td>';
-		echo '<td><input type="number" min="1" step="1" name="products[0][qty]" value="1" style="width:90px" /></td>';
+		echo '<td><select class="wc-product-search" name="products[0][product_id]" aria-label="Product" data-placeholder="Search product..." data-action="woocommerce_json_search_products_and_variations" style="width:100%"></select></td>';
+		echo '<td><input type="number" min="1" step="1" name="products[0][qty]" aria-label="Quantity" value="1" style="width:90px" /></td>';
 		echo '<td><button type="button" class="button mmgwc-pr-remove">Remove</button></td>';
 		echo '</tr>';
 
@@ -271,12 +269,12 @@ final class MMGWC_Payment_Requests {
 		echo '<p>Add custom items that are not products in your store. These will appear on the invoice but will not be added to your catalogue.</p>';
 
 		echo '<table class="widefat striped" id="mmgwc-pr-custom" style="max-width:900px">';
-		echo '<thead><tr><th style="width:30%">Item</th><th style="width:45%">Description</th><th style="width:15%">Amount</th><th style="width:10%"></th></tr></thead><tbody>';
+		echo '<thead><tr><th style="width:30%">Item</th><th style="width:45%">Description</th><th style="width:15%">Amount</th><th style="width:10%"><span class="screen-reader-text">Remove</span></th></tr></thead><tbody>';
 
 		echo '<tr class="mmgwc-pr-custom-row">';
-		echo '<td><input type="text" name="custom_items[0][name]" placeholder="Service fee" style="width:100%" /></td>';
-		echo '<td><input type="text" name="custom_items[0][desc]" placeholder="Optional description" style="width:100%" /></td>';
-		echo '<td><input type="number" step="0.01" min="0" name="custom_items[0][amount]" placeholder="0.00" style="width:120px" /></td>';
+		echo '<td><input type="text" name="custom_items[0][name]" aria-label="Item" placeholder="Service fee" style="width:100%" /></td>';
+		echo '<td><input type="text" name="custom_items[0][desc]" aria-label="Description" placeholder="Optional description" style="width:100%" /></td>';
+		echo '<td><input type="number" step="0.01" min="0" name="custom_items[0][amount]" aria-label="Amount" placeholder="0.00" style="width:120px" /></td>';
 		echo '<td><button type="button" class="button mmgwc-pr-remove-custom">Remove</button></td>';
 		echo '</tr>';
 
@@ -284,20 +282,20 @@ final class MMGWC_Payment_Requests {
 		echo '<p><button type="button" class="button" id="mmgwc-pr-add-custom">Add custom item</button></p>';
 
 		echo '<h2>Options</h2>';
-		echo '<p><label><strong>Expiry date (optional)</strong></label><br>';
-		echo '<input type="date" name="expires_date" /></p>';
+		echo '<p><label for="mmgwc-pr-expires-date"><strong>Expiry date (optional)</strong></label><br>';
+		echo '<input id="mmgwc-pr-expires-date" type="date" name="expires_date" /></p>';
 
-		echo '<p><label><strong>Customer note (optional)</strong></label><br>';
-		echo '<textarea name="customer_note" rows="3" style="width:520px;max-width:100%"></textarea></p>';
+		echo '<p><label for="mmgwc-pr-customer-note"><strong>Customer note (optional)</strong></label><br>';
+		echo '<textarea id="mmgwc-pr-customer-note" name="customer_note" rows="3" style="width:520px;max-width:100%"></textarea></p>';
 
-		echo '<p><label><strong>Internal admin note (optional)</strong></label><br>';
-		echo '<textarea name="admin_note" rows="2" style="width:520px;max-width:100%"></textarea></p>';
+		echo '<p><label for="mmgwc-pr-admin-note"><strong>Internal admin note (optional)</strong></label><br>';
+		echo '<textarea id="mmgwc-pr-admin-note" name="admin_note" rows="2" style="width:520px;max-width:100%"></textarea></p>';
 
 		echo '<p><label><strong>Lock prices</strong></label><br>';
 		echo '<label><input type="checkbox" name="lock_prices" value="yes" checked /> Lock product prices on this invoice (recommended)</label></p>';
 
-		echo '<p><label><strong>Shipping amount (optional)</strong></label><br>';
-		echo '<input type="number" step="0.01" min="0" name="shipping_amount" placeholder="0.00" style="width:120px" />';
+		echo '<p><label for="mmgwc-pr-shipping-amount"><strong>Shipping amount (optional)</strong></label><br>';
+		echo '<input id="mmgwc-pr-shipping-amount" type="number" step="0.01" min="0" name="shipping_amount" placeholder="0.00" style="width:120px" />';
 		echo ' <span class="description">Adds a fixed shipping line to this invoice order.</span></p>';
 
 		echo '<p><button class="button button-primary">Create payment request</button> ';

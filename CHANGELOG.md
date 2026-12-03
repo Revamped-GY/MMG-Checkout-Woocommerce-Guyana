@@ -2,6 +2,32 @@
 
 All notable changes to MMG Checkout for WooCommerce are recorded here. The format follows Keep a Changelog and the project follows Semantic Versioning.
 
+## [2.17.0] - 2026-12-03
+
+### Added
+
+- A new settings page with six sections, a payment status that says what is missing and a layout for phones.
+- Settings save without reloading the page and only the changed fields are sent. The page also works without JavaScript.
+- The MMG ZIP file can be uploaded on the settings page.
+- Keys, addresses and choices are checked before saving. Each problem is shown beside its field and nothing is saved until it is fixed.
+
+### Changed
+
+- **Manage** under WooCommerce → Settings → Payments opens the MMG settings page.
+- Admin notices about missing MMG details use plain words and link to the right section.
+- Every admin page has one heading and every field has a label for screen readers.
+- The MMG logo file is 16 KB instead of 197 KB.
+- Tested with WooCommerce 11.3.
+
+### Fixed
+
+- An account imported from the MMG ZIP file works without a saved checkout address.
+- The switch for app approval in the WooCommerce payments list changes the setting.
+- The MMG logo beside app approval has the right size on the classic checkout.
+- A locked or rejected MMG API sign-in is reported to the store, and the customer is asked to choose another way to pay.
+- A one-time QR link reuses its unpaid order when two requests arrive together.
+- The Logs page finds the log file on current WooCommerce versions without a deprecation notice.
+
 ## [2.16.3] - 2026-11-07
 
 ### Fixed

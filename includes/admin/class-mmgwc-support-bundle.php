@@ -26,7 +26,6 @@ final class MMGWC_Support_Bundle {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Support Bundle' );
 		}
-		echo '<h1>MMG Checkout Support Bundle</h1>';
 		echo '<p>Generate a zipped support bundle you can share with Revamped GY support. Sensitive values are redacted automatically.</p>';
 
 		echo '<form method="post" action="' . esc_url( $download_url ) . '">';

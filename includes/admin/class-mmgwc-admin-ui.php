@@ -53,37 +53,19 @@ final class MMGWC_Admin_UI {
 	}
 
 	/**
-	 * Brand header used on all plugin pages.
+	 * Header with the page title, used on every MMG Checkout admin page.
 	 */
-	public static function brandbar( string $page_title, array $actions = array() ): void {
-		// Revamped GY branded logo, shipped locally as a .webp. Filterable via
-		// `mmgwc_brandbar_logo_url` so it can be pointed elsewhere if needed.
+	public static function brandbar( string $page_title ): void {
 		$logo = apply_filters( 'mmgwc_brandbar_logo_url', MMGWC_PLUGIN_URL . 'assets/images/revamped-gy-logo.webp' );
 		echo '<div class="mmgwc-brandbar">';
-		echo '<div class="mmgwc-brand-left">';
-		echo '<a class="mmgwc-brand-logo" href="' . esc_url( 'https://revamped.gy' ) . '" target="_blank" rel="noopener">';
-		echo '<img src="' . esc_url( $logo ) . '" alt="Revamped GY" loading="lazy" decoding="async">';
-		echo '</a>';
-		echo '<div class="mmgwc-brand-titles">';
-		echo '<div class="mmgwc-brand-kicker">MMG Checkout for WooCommerce</div>';
-		echo '<div class="mmgwc-brand-title">' . esc_html( $page_title ) . '</div>';
-		echo '</div>';
-		echo '</div>';
-
-		if ( ! empty( $actions ) ) {
-			echo '<div class="mmgwc-brand-actions">';
-			foreach ( $actions as $action ) {
-				$label = isset( $action['label'] ) ? (string) $action['label'] : '';
-				$url   = isset( $action['url'] ) ? (string) $action['url'] : '';
-				$class = isset( $action['class'] ) ? (string) $action['class'] : 'button';
-				if ( $label === '' || $url === '' ) {
-					continue;
-				}
-				echo '<a class="' . esc_attr( $class ) . '" href="' . esc_url( $url ) . '">' . esc_html( $label ) . '</a>';
-			}
-			echo '</div>';
+		echo '<img class="mmgwc-brand-mark" src="' . esc_url( MMGWC_GATEWAY_ICON_URL ) . '" alt="" width="40" height="40">';
+		echo '<h1>' . esc_html( $page_title ) . '</h1>';
+		echo '<div class="mmgwc-brand-actions">';
+		if ( MMGWC_Features::is_enabled( 'help' ) && MMGWC_Features::user_can( 'help' ) ) {
+			echo '<a href="' . esc_url( admin_url( 'admin.php?page=mmgwc-help' ) ) . '">Help</a>';
 		}
-
-		echo '</div>';
+		echo '<a class="mmgwc-brand-logo" href="https://revamped.gy" target="_blank" rel="noopener"><img src="' . esc_url( $logo ) . '" alt="Revamped GY" width="93" height="24"></a>';
+		// WordPress moves admin notices to below this line.
+		echo '</div></div><hr class="wp-header-end">';
 	}
 }

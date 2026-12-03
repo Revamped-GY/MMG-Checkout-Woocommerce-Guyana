@@ -334,8 +334,7 @@ final class MMGWC_QR_Payments {
 			// Another request may have just published the winning order. Reuse it
 			// when visible instead of creating a competing order.
 			$fresh = self::get_template( $token );
-			$fresh_id = is_array( $fresh ) ? absint( $fresh['order_id'] ?? 0 ) : 0;
-			return $fresh_id > 0 && function_exists( 'wc_get_order' ) ? wc_get_order( $fresh_id ) : false;
+			return is_array( $fresh ) ? self::reusable_order( $fresh ) : false;
 		}
 
 		try {
@@ -344,12 +343,9 @@ final class MMGWC_QR_Payments {
 				$tpl = $fresh;
 			}
 
-			$existing_id = isset( $tpl['order_id'] ) ? absint( $tpl['order_id'] ) : 0;
-			if ( $existing_id && function_exists( 'wc_get_order' ) ) {
-				$existing = wc_get_order( $existing_id );
-				if ( $existing && ( ! $existing->is_paid() || (string) ( $tpl['one_time'] ?? 'yes' ) === 'yes' ) ) {
-					return $existing;
-				}
+			$existing = self::reusable_order( $tpl );
+			if ( $existing ) {
+				return $existing;
 			}
 
 			$order = self::create_order_from_template( $token, $tpl );
@@ -363,6 +359,19 @@ final class MMGWC_QR_Payments {
 		} finally {
 			MMGWC_Atomic_Option::release_lock( $lock_key, $owned_lock );
 		}
+	}
+
+	/**
+	 * The template's current order, unless it is a paid order on a link that
+	 * takes more than one payment. Such a link needs a new order.
+	 */
+	private static function reusable_order( array $tpl ) {
+		$order_id = absint( $tpl['order_id'] ?? 0 );
+		$order = $order_id > 0 && function_exists( 'wc_get_order' ) ? wc_get_order( $order_id ) : false;
+		if ( ! $order || ( $order->is_paid() && (string) ( $tpl['one_time'] ?? 'yes' ) !== 'yes' ) ) {
+			return false;
+		}
+		return $order;
 	}
 
 	private static function validate_template( array $tpl ) {

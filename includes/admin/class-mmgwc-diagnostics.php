@@ -83,7 +83,6 @@ final class MMGWC_Diagnostics {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Diagnostics' );
 		}
-		echo '<h1>MMG Checkout Diagnostics</h1>';
 		echo '<p>This page helps you confirm your environment and MMG settings quickly.</p>';
 
 		echo '<h2>Environment</h2>';

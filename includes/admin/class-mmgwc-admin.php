@@ -687,31 +687,27 @@ final class MMGWC_Admin {
 		return admin_url( 'admin.php?page=wc-orders&action=edit&id=' . $order_id );
 	}
 
+	/**
+	 * Say why customers cannot pay with MMG. The settings page shows this itself.
+	 */
 	public static function configuration_notice(): void {
-		$hosted_enabled = MMGWC_Settings::get( 'enabled', 'no' ) === 'yes';
-		$initiated_enabled = MMGWC_Settings::get( 'initiated_enabled', 'no' ) === 'yes';
-		if ( ! current_user_can( 'manage_woocommerce' ) || ( ! $hosted_enabled && ! $initiated_enabled ) ) {
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		if ( $page === 'mmgwc-settings' || ! current_user_can( 'manage_woocommerce' ) ) {
 			return;
 		}
 		$mode = MMGWC_Settings::get_mode();
-		$config = MMGWC_Settings::get_config( $mode );
-		if ( $hosted_enabled ) {
-			$missing_hosted = MMGWC_Payment_Context::missing_hosted_fields( $config );
-			if ( ! empty( $missing_hosted ) ) {
-				echo '<div class="notice notice-error"><p><strong>MMG hosted checkout is unavailable to customers.</strong> Complete these Merchant Checkout settings for ' . esc_html( ucfirst( $mode ) ) . ': ' . esc_html( implode( ', ', array_unique( $missing_hosted ) ) ) . '.</p></div>';
+		$notices = array(
+			'enabled' => array( 'Customers cannot see MMG at checkout.', 'problems' ),
+			'initiated_enabled' => array( 'Customers cannot use MMG app approval.', 'approval_problems' ),
+		);
+		foreach ( $notices as $setting => $notice ) {
+			$problems = MMGWC_Settings::get( $setting, 'no' ) === 'yes' ? MMGWC_Settings_Page::{$notice[1]}( $mode ) : array();
+			if ( empty( $problems ) ) {
+				continue;
 			}
+			echo '<div class="notice notice-error"><p><strong>' . esc_html( $notice[0] ) . '</strong> ' . esc_html( implode( ' ', array_column( $problems, 'text' ) ) );
+			echo ' <a href="' . esc_url( MMGWC_Settings_Page::url( $problems[0]['section'] ) ) . '">Open MMG settings</a></p></div>';
 		}
-		if ( ! $initiated_enabled ) {
-			return;
-		}
-		$missing = MMGWC_Payment_Verifier::missing_api_fields( $config );
-		if ( trim( (string) ( $config['credit_account_id'] ?? '' ) ) === '' ) {
-			$missing[] = 'credit_account_id';
-		}
-		if ( empty( $missing ) ) {
-			return;
-		}
-		echo '<div class="notice notice-error"><p><strong>MMG app approval requests are unavailable to customers.</strong> Complete these Merchant Initiated API settings for ' . esc_html( ucfirst( $mode ) ) . ': ' . esc_html( implode( ', ', array_unique( $missing ) ) ) . '.</p></div>';
 	}
 
 	public static function admin_notices(): void {

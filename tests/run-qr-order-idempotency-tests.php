@@ -104,6 +104,14 @@ $third = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $reusable_tok
 qr_order_check( $third instanceof QR_Test_Order && $third !== $first, 'A reusable QR creates its next order only after the previous order is paid.' );
 qr_order_check( count( $GLOBALS['qr_test_orders'] ) === 2, 'Exactly one replacement order is created after payment.' );
 
+$third->paid = true;
+$lock = new ReflectionClassConstant( 'MMGWC_QR_Payments', 'ORDER_LOCK_PREFIX' );
+$lock_key = $lock->getValue() . hash( 'sha256', $reusable_token );
+$owner = MMGWC_Atomic_Option::acquire_lock( $lock_key, 30 );
+$during_lock = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $reusable_token, $reusable, 600 );
+qr_order_check( $during_lock === false, 'A visitor who arrives while the next order is being created is not sent to the paid order.' );
+MMGWC_Atomic_Option::release_lock( $lock_key, $owner );
+
 $one_time_token = str_repeat( 'b', 64 );
 $one_time = array(
 	'type' => 'amount',

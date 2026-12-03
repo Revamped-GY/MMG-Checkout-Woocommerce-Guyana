@@ -2,15 +2,15 @@
 /**
  * Plugin Name: MMG Checkout for WooCommerce
  * Plugin URI: https://revamped.gy/mmg-woocommerce-plugin-guyana
- * Description: Accept MMG payments in WooCommerce (Classic and Block Checkout). Includes Importer, Diagnostics, Exports, Payment Requests, Subscriptions, Support Bundle, and admin tools. Configure via WP Admin → MMG Checkout.
- * Version: 2.16.3
+ * Description: Accept MMG (Mobile Money Guyana) payments in WooCommerce on the classic and block checkout, with payment links, QR payments, renewal reminders and reports.
+ * Version: 2.17.0
  * Author: Revamped GY
  * Author URI: https://revamped.gy
  * Text Domain: mmg-checkout-woocommerce
  * Requires PHP: 7.4
  * Requires at least: 6.0
  * WC requires at least: 7.0
- * WC tested up to: 11.2
+ * WC tested up to: 11.3
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
  * Update URI: https://github.com/Revamped-GY/MMG-Checkout-Woocommerce-Guyana
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MMGWC_VERSION', '2.16.3' );
+define( 'MMGWC_VERSION', '2.17.0' );
 define( 'MMGWC_PLUGIN_FILE', __FILE__ );
 define( 'MMGWC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MMGWC_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -207,6 +207,7 @@ add_action( 'plugins_loaded', function() {
 	require_once MMGWC_PLUGIN_DIR . 'includes/admin/class-mmgwc-admin.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/admin/class-mmgwc-admin-ui.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/admin/class-mmgwc-diagnostics.php';
+	require_once MMGWC_PLUGIN_DIR . 'includes/admin/class-mmgwc-settings-page.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/admin/class-mmgwc-menu.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/admin/class-mmgwc-feature-manager.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/admin/class-mmgwc-role-manager.php';
@@ -267,5 +268,6 @@ add_action( 'plugins_loaded', function() {
 	if ( MMGWC_Features::is_enabled( 'diagnostics' ) ) {
 		MMGWC_Diagnostics::init();
 	}
+	MMGWC_Settings_Page::init();
 	MMGWC_Menu::init();
 }, 20 );

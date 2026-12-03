@@ -11,7 +11,7 @@ final class WC_Gateway_MMGWC_Initiated extends WC_Payment_Gateway {
 	public function __construct() {
 		$this->id = 'mmg_initiated';
 		$this->method_title = 'MMG App Approval';
-		$this->method_description = 'Send a payment approval request to the customer’s MMG app. Configure this method under MMG Checkout settings.';
+		$this->method_description = 'Send a payment approval request to the customer’s MMG app. Its settings are under MMG Checkout.';
 		$this->has_fields = true;
 		$this->supports = array( 'products', 'pay_for_order' );
 		$this->enabled = (string) MMGWC_Settings::get( 'initiated_enabled', 'no' );
@@ -21,6 +21,27 @@ final class WC_Gateway_MMGWC_Initiated extends WC_Payment_Gateway {
 			'Enter the phone number registered to your MMG account. Open the MMG app and approve the payment request before it expires.'
 		);
 		$this->icon = apply_filters( 'mmgwc_gateway_icon_url', defined( 'MMGWC_GATEWAY_ICON_URL' ) ? MMGWC_GATEWAY_ICON_URL : '' );
+	}
+
+	/**
+	 * The switch in WooCommerce's payments list uses the setting on the MMG
+	 * settings page, so both always agree.
+	 */
+	public function get_option( $key, $empty_value = null ) {
+		return $key === 'enabled' ? (string) MMGWC_Settings::get( 'initiated_enabled', 'no' ) : parent::get_option( $key, $empty_value );
+	}
+
+	public function update_option( $key, $value = '' ) {
+		if ( $key !== 'enabled' ) {
+			return parent::update_option( $key, $value );
+		}
+		$this->enabled = $value === 'yes' ? 'yes' : 'no';
+		return MMGWC_Settings::update_partial_checked( array( 'initiated_enabled' => $this->enabled ) );
+	}
+
+	public function get_icon() {
+		$icon = $this->icon ? '<img class="mmgwc-gateway-icon" src="' . esc_url( $this->icon ) . '" alt="" width="20" height="20">' : '';
+		return apply_filters( 'woocommerce_gateway_icon', $icon, $this->id );
 	}
 
 	public function is_available() {
@@ -54,7 +75,7 @@ final class WC_Gateway_MMGWC_Initiated extends WC_Payment_Gateway {
 			),
 			isset( $_POST['mmgwc_initiated_phone'] ) ? wc_clean( wp_unslash( (string) $_POST['mmgwc_initiated_phone'] ) ) : ''
 		);
-		echo '<p class="mmgwc-initiated-privacy">The number is sent to MMG to create this request. The plugin stores only a masked ending.</p>';
+		echo '<p class="mmgwc-initiated-privacy">The number is sent to MMG to create this request. Only a masked ending is kept with your order.</p>';
 	}
 
 	public function validate_fields() {

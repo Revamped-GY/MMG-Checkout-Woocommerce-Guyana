@@ -44,7 +44,6 @@ final class MMGWC_Exports {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Exports' );
 		}
-		echo '<h1>MMG Checkout Exports</h1>';
 		echo '<p>Download CSV exports for MMG Checkout orders for accounting and reconciliation.</p>';
 
 		echo '<form method="get" action="' . esc_url( admin_url( 'admin.php' ) ) . '" style="margin-bottom:16px;">';

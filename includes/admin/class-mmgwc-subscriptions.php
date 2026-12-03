@@ -55,7 +55,6 @@ final class MMGWC_Subscriptions_Admin {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Subscriptions' );
 		}
-		echo '<h1>Subscriptions</h1>';
 		echo '<p>Manage subscription reminders. This is a renewal reminder system, not automatic recurring billing.</p>';
 
 		echo '<h2 class="nav-tab-wrapper">';
@@ -109,8 +108,8 @@ final class MMGWC_Subscriptions_Admin {
 		echo '<form method="get" style="margin: 12px 0;">';
 		echo '<input type="hidden" name="page" value="mmgwc-subscriptions" />';
 		echo '<input type="hidden" name="tab" value="subscribers" />';
-		echo '<input type="text" name="q" value="' . esc_attr( $q ) . '" placeholder="Search email" />';
-		echo '<select name="status">';
+		echo '<input type="text" name="q" aria-label="Search email" value="' . esc_attr( $q ) . '" placeholder="Search email" />';
+		echo '<select name="status" aria-label="Status">';
 		echo '<option value="">All statuses</option>';
 		foreach ( array( 'active', 'due', 'overdue', 'paused', 'stopped', 'cancelled' ) as $s ) {
 			echo '<option value="' . esc_attr( $s ) . '"' . selected( $status, $s, false ) . '>' . esc_html( ucfirst( $s ) ) . '</option>';
@@ -191,18 +190,18 @@ final class MMGWC_Subscriptions_Admin {
 		echo '<input type="hidden" name="action" value="mmgwc_subscriptions_bulk_product" />';
 		echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '" />';
 
-		echo '<p><label><strong>Product</strong></label><br />';
-		echo '<select name="product_id" class="wc-product-search" style="width: 360px;" data-placeholder="Search for a product" data-action="woocommerce_json_search_products_and_variations"></select></p>';
+		echo '<p><label for="mmgwc-sub-product-id"><strong>Product</strong></label><br />';
+		echo '<select id="mmgwc-sub-product-id" name="product_id" class="wc-product-search" style="width: 360px;" data-placeholder="Search for a product" data-action="woocommerce_json_search_products_and_variations"></select></p>';
 
-		echo '<p><label><strong>Interval</strong></label><br />';
-		echo '<select name="interval_type"><option value="week">Weekly</option><option value="month" selected>Monthly</option><option value="year">Yearly</option></select> ';
-		echo '<input type="number" name="interval_count" value="1" min="1" style="width:100px" /></p>';
+		echo '<p><label for="mmgwc-sub-interval-type"><strong>Interval</strong></label><br />';
+		echo '<select id="mmgwc-sub-interval-type" name="interval_type"><option value="week">Weekly</option><option value="month" selected>Monthly</option><option value="year">Yearly</option></select> ';
+		echo '<input type="number" name="interval_count" aria-label="Number of intervals" value="1" min="1" style="width:100px" /></p>';
 
-		echo '<p><label><strong>Reminders (days)</strong></label><br />';
-		echo '<input type="text" name="reminders" value="7,1,0,-3" style="width: 240px;" /> <small>Example: 7,1,0,-3</small></p>';
+		echo '<p><label for="mmgwc-sub-reminders"><strong>Reminders (days)</strong></label><br />';
+		echo '<input id="mmgwc-sub-reminders" type="text" name="reminders" value="7,1,0,-3" style="width: 240px;" /> <small>Example: 7,1,0,-3</small></p>';
 
-		echo '<p><label><strong>Grace period (days)</strong></label><br />';
-		echo '<input type="number" name="grace_days" value="3" min="0" style="width:100px" /></p>';
+		echo '<p><label for="mmgwc-sub-grace-days"><strong>Grace period (days)</strong></label><br />';
+		echo '<input id="mmgwc-sub-grace-days" type="number" name="grace_days" value="3" min="0" style="width:100px" /></p>';
 
 		echo '<p><label><input type="checkbox" name="lock_price" value="1" /> Lock renewal price</label></p>';
 
@@ -278,52 +277,52 @@ final class MMGWC_Subscriptions_Admin {
 		echo '</td></tr>';
 
 		echo '<tr><th scope="row">Default interval</th><td>';
-		echo '<select name="default_interval_type">';
+		echo '<select aria-label="Default interval" name="default_interval_type">';
 		foreach ( array( 'week' => 'Weekly', 'month' => 'Monthly', 'year' => 'Yearly' ) as $k => $lbl ) {
 			echo '<option value="' . esc_attr( $k ) . '"' . selected( (string) $settings['default_interval_type'], $k, false ) . '>' . esc_html( $lbl ) . '</option>';
 		}
 		echo '</select> ';
-		echo '<input type="number" name="default_interval_count" value="' . esc_attr( (string) $settings['default_interval_count'] ) . '" min="1" style="width:100px" />';
+		echo '<input type="number" name="default_interval_count" aria-label="Number of intervals" value="' . esc_attr( (string) $settings['default_interval_count'] ) . '" min="1" style="width:100px" />';
 		echo '</td></tr>';
 
 		echo '<tr><th scope="row">Default reminders (days)</th><td>';
-		echo '<input type="text" name="default_reminders" value="' . esc_attr( (string) $settings['default_reminders'] ) . '" style="width: 260px;" /> ';
+		echo '<input type="text" aria-label="Default reminders (days)" name="default_reminders" value="' . esc_attr( (string) $settings['default_reminders'] ) . '" style="width: 260px;" /> ';
 		echo '<p class="description">Example: 7,1,0,-3 (days before, due date, and after).</p>';
 		echo '</td></tr>';
 
 		echo '<tr><th scope="row">Default grace days</th><td>';
-		echo '<input type="number" name="default_grace_days" value="' . esc_attr( (string) $settings['default_grace_days'] ) . '" min="0" style="width:100px" />';
+		echo '<input type="number" aria-label="Default grace days" name="default_grace_days" value="' . esc_attr( (string) $settings['default_grace_days'] ) . '" min="0" style="width:100px" />';
 		echo '</td></tr>';
 
 		echo '<tr><th scope="row">Renewal link expiry</th><td>';
-		echo '<input type="number" name="renewal_link_expiry_days" value="' . esc_attr( (string) $settings['renewal_link_expiry_days'] ) . '" min="1" style="width:100px" /> days';
+		echo '<input type="number" aria-label="Renewal link expiry" name="renewal_link_expiry_days" value="' . esc_attr( (string) $settings['renewal_link_expiry_days'] ) . '" min="1" style="width:100px" /> days';
 		echo '</td></tr>';
 
 		echo '<tr><th scope="row">Stop after missed cycles</th><td>';
-		echo '<input type="number" name="stop_after_cycles" value="' . esc_attr( (string) ( $settings['stop_after_cycles'] ?? 0 ) ) . '" min="0" style="width:100px" /> ';
+		echo '<input type="number" aria-label="Stop after missed cycles" name="stop_after_cycles" value="' . esc_attr( (string) ( $settings['stop_after_cycles'] ?? 0 ) ) . '" min="0" style="width:100px" /> ';
 		echo '<p class="description">0 means unlimited. A missed cycle is a full billing interval that passes without payment.</p>';
 		echo '</td></tr>';
 
 		echo '<tr><th scope="row">Stop after attempts</th><td>';
-		echo '<input type="number" name="stop_after_attempts" value="' . esc_attr( (string) $settings['stop_after_attempts'] ) . '" min="0" style="width:100px" /> ';
+		echo '<input type="number" aria-label="Stop after attempts" name="stop_after_attempts" value="' . esc_attr( (string) $settings['stop_after_attempts'] ) . '" min="0" style="width:100px" /> ';
 		echo '<p class="description">0 means unlimited.</p>';
 		echo '</td></tr>';
 
 		echo '<tr><th scope="row">Email subject</th><td>';
-		echo '<input type="text" name="email_subject" value="' . esc_attr( (string) $settings['email_subject'] ) . '" style="width: 100%;" />';
+		echo '<input type="text" aria-label="Email subject" name="email_subject" value="' . esc_attr( (string) $settings['email_subject'] ) . '" style="width: 100%;" />';
 		echo '</td></tr>';
 
 		echo '<tr><th scope="row">Email body</th><td>';
-		echo '<textarea name="email_body" rows="8" style="width: 100%;">' . esc_textarea( (string) $settings['email_body'] ) . '</textarea>';
+		echo '<textarea aria-label="Email body" name="email_body" rows="8" style="width: 100%;">' . esc_textarea( (string) $settings['email_body'] ) . '</textarea>';
 		echo '<p class="description">Placeholders: {customer_name} {product_name} {due_date} {amount} {pay_link}</p>';
 		echo '</td></tr>';
 
 		echo '<tr><th scope="row">From name</th><td>';
-		echo '<input type="text" name="from_name" value="' . esc_attr( (string) $settings['from_name'] ) . '" style="width: 360px;" />';
+		echo '<input type="text" aria-label="From name" name="from_name" value="' . esc_attr( (string) $settings['from_name'] ) . '" style="width: 360px;" />';
 		echo '</td></tr>';
 
 		echo '<tr><th scope="row">From email</th><td>';
-		echo '<input type="email" name="from_email" value="' . esc_attr( (string) $settings['from_email'] ) . '" style="width: 360px;" />';
+		echo '<input type="email" aria-label="From email" name="from_email" value="' . esc_attr( (string) $settings['from_email'] ) . '" style="width: 360px;" />';
 		echo '</td></tr>';
 
 		echo '</tbody></table>';

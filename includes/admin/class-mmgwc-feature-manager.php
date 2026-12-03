@@ -29,7 +29,6 @@ final class MMGWC_Feature_Manager {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Features Manager' );
 		}
-		echo '<h1>Features Manager</h1>';
 		echo '<p>Enable or disable plugin modules. Disabled modules stop running and are removed from the MMG Checkout menu.</p>';
 		echo '<p><strong>Tip:</strong> If you disable a module, any existing data stays in WooCommerce, but the module UI and hooks stop.</p>';
 

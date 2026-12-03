@@ -298,11 +298,8 @@ final class MMGWC_API {
 	}
 
 	private static function token_error_message( string $error_code ): string {
-		if ( $error_code === 'mmgwc_initiated_account_locked' ) {
-			return 'The store\'s MMG Initiated API account is locked. No request was sent to the app. Choose MMG hosted checkout or another payment method.';
-		}
-		if ( $error_code === 'mmgwc_initiated_invalid_credentials' ) {
-			return 'MMG rejected the store\'s Initiated API sign-in. No request was sent to the app. Choose MMG hosted checkout or another payment method.';
+		if ( in_array( $error_code, array( 'mmgwc_initiated_account_locked', 'mmgwc_initiated_invalid_credentials' ), true ) ) {
+			return 'This store cannot send MMG app requests at the moment, so nothing was sent to your phone. Choose another way to pay.';
 		}
 		return 'MMG did not accept the API sign-in. Check the optional Initiated API details and try again.';
 	}
