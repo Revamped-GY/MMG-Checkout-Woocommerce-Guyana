@@ -514,7 +514,7 @@ final class MMGWC_Subscriptions_Admin {
 		woocommerce_wp_checkbox( array(
 			'id'          => MMGWC_META_SUBSCRIPTION_LOCK_PRICE,
 			'label'       => 'Lock renewal price',
-			'description' => 'If enabled, renewal orders keep the last paid price.',
+			'description' => 'If enabled, renewal orders keep the price of the first order, before coupons.',
 		) );
 
 		echo '</div></div>';

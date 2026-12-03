@@ -83,10 +83,10 @@ Keys and passwords are encrypted in your WordPress database. You can also set th
 = 2.18.0 =
 
 * Subscription renewals can be paid with MMG app approval.
-* A renewal payment that has no final result yet is never replaced by a new payment link.
-* With Lock price on, a one-off coupon no longer lowers the price of later renewals.
+* While a renewal payment is being checked, the customer is not asked to pay again.
+* With Lock renewal price on, renewals charge the locked price. A one-off coupon no longer lowers it.
 * Send reminder says when no reminder was sent.
-* Security: an update is installed only with a valid Revamped GY release signature.
+* Security: one-click and automatic updates need a valid Revamped GY release signature.
 
 = 2.17.0 =
 

@@ -343,7 +343,8 @@ class MMGWC_Updater {
 
     /**
      * Read a self-hosted JSON manifest as a fallback. Same shape as the
-     * pre-2.14.21 manifest at `revamped.gy/updates/mmg-checkout.json`.
+     * pre-2.14.21 manifest at `revamped.gy/updates/mmg-checkout.json`, plus
+     * `package_sha256` and `package_signature`.
      *
      * @return object|false
      */
@@ -474,8 +475,13 @@ class MMGWC_Updater {
         /** Filter the base64 Ed25519 public keys. A fork that publishes its own releases sets its own key. */
         foreach ( (array) apply_filters( 'mmgwc_update_public_keys', self::PUBLIC_KEYS ) as $key ) {
             $key = base64_decode( (string) $key, true );
-            if ( is_string( $key ) && strlen( $key ) === 32 && sodium_crypto_sign_verify_detached( $raw, self::signed_text( $version, $sha256 ), $key ) ) {
-                return true;
+            try {
+                if ( is_string( $key ) && sodium_crypto_sign_verify_detached( $raw, self::signed_text( $version, $sha256 ), $key ) ) {
+                    return true;
+                }
+            } catch ( Throwable $e ) {
+                // Without the sodium extension WordPress throws on a malformed signature or key.
+                continue;
             }
         }
         return false;

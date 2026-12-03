@@ -10,6 +10,9 @@ define( 'MMGWC_META_SUBSCRIPTION_RENEWAL_EXPIRES_AT', '_mmg_subscription_renewal
 
 define( 'MMGWC_META_INITIATED_STATUS', '_mmg_initiated_status' );
 define( 'MMGWC_META_REVIEW_TXN_ID', '_mmg_review_transaction_id' );
+define( 'MMGWC_META_INITIATED_REFERENCE', '_mmg_initiated_reference' );
+define( 'MMGWC_META_VERIFICATION_STATUS', '_mmg_verification_status' );
+define( 'HOUR_IN_SECONDS', 3600 );
 
 final class MMGWC_Payment_Verifier {
 	public static $busy = false;
@@ -29,6 +32,10 @@ final class MMGWC_Payment_Context {
 	}
 }
 
+function wc_get_order( int $order_id ) {
+	return MMGWC_Payment_Context::fresh_order( $order_id );
+}
+
 function absint( $value ): int {
 	return abs( (int) $value );
 }
@@ -38,12 +45,19 @@ final class Renewal_Test_DB {
 	public function prepare( string $query, ...$args ): string {
 		return $query;
 	}
+	public function update( string $table, array $data, array $where ): int {
+		$GLOBALS['renewal_test_subscription'] = array_merge( $GLOBALS['renewal_test_subscription'], $data );
+		return 1;
+	}
 	public function get_row( string $query, string $format ) {
 		return $GLOBALS['renewal_test_subscription'] ?? null;
 	}
 }
 
-final class Renewal_Test_Order {
+class WC_Order {}
+
+final class Renewal_Test_Order extends WC_Order {
+	public $notes = array();
 	private $id;
 	private $meta;
 	private $status;
@@ -62,6 +76,10 @@ final class Renewal_Test_Order {
 		return $this->status;
 	}
 
+	public function add_order_note( string $note ): void {
+		$this->notes[] = $note;
+	}
+
 	public function update_status( string $status, string $note = '' ): void {
 		$this->status = $status;
 	}
@@ -77,6 +95,7 @@ final class Renewal_Test_Order {
 
 $GLOBALS['wpdb'] = new Renewal_Test_DB();
 
+require dirname( __DIR__ ) . '/includes/class-mmgwc-initiated-payments.php';
 require dirname( __DIR__ ) . '/includes/class-mmgwc-subscriptions.php';
 
 $tests = 0;
@@ -122,6 +141,12 @@ $close_cases = array(
 	array( 'on-hold', array( MMGWC_META_INITIATED_STATUS => 'pending' ), false, 'on-hold', 'A renewal that waits for an app approval is not replaced.' ),
 	array( 'on-hold', array(), false, 'on-hold', 'A renewal that waits for a payment check is not replaced.' ),
 	array( 'pending', array( MMGWC_META_INITIATED_STATUS => 'initiation_uncertain' ), false, 'pending', 'An approval request without a clear answer keeps the renewal order.' ),
+	array( 'pending', array( MMGWC_META_INITIATED_STATUS => 'lookup_unavailable', MMGWC_META_INITIATED_REFERENCE => '77' ), false, 'pending', 'An approval request that could not be looked up keeps the renewal order.' ),
+	array( 'failed', array( MMGWC_META_INITIATED_STATUS => 'expired', MMGWC_META_INITIATED_REFERENCE => '77' ), true, 'cancelled', 'An expired approval request does not keep the renewal order open.' ),
+	array( 'pending', array( MMGWC_META_VERIFICATION_STATUS => 'failed:order_changed' ), false, 'pending', 'A hosted payment that failed verification keeps the renewal order.' ),
+	array( 'pending', array( MMGWC_META_VERIFICATION_STATUS => 'review:sandbox_on_live' ), true, 'cancelled', 'A test payment does not keep the renewal order open.' ),
+	array( 'pending', array( '_mmgwc_last_checkout_url_at' => time() - 120 ), false, 'pending', 'A renewal order is kept while the MMG page may be open.' ),
+	array( 'pending', array( '_mmgwc_last_checkout_url_at' => time() - 7200 ), true, 'cancelled', 'An abandoned MMG page does not keep the renewal order open.' ),
 	array( 'failed', array( MMGWC_META_REVIEW_TXN_ID => 'T1' ), false, 'failed', 'A payment that staff must review keeps the renewal order.' ),
 	array( 'processing', array( MMGWC_META_INITIATED_STATUS => 'verification_failed' ), true, 'processing', 'A paid renewal order stays paid and does not block the next renewal.' ),
 	array( 'cancelled', array( MMGWC_META_INITIATED_STATUS => 'pending' ), true, 'cancelled', 'An order that staff cancelled does not block the next renewal.' ),
@@ -137,6 +162,22 @@ renewal_safety_check( $close->invoke( null, 404, 'note' ) === false && $GLOBALS[
 MMGWC_Payment_Verifier::$busy = false;
 renewal_safety_check( $close->invoke( null, 405, 'note' ) === true, 'A deleted renewal order does not block the next renewal.' );
 renewal_safety_check( MMGWC_Payment_Verifier::$held === 0, 'The payment lock is released every time.' );
+
+$settle = new ReflectionMethod( MMGWC_Subscriptions::class, 'close_other_renewal_order' );
+$settle->setAccessible( true );
+$settle_cases = array(
+	array( 'pending', 'cancelled', 500, 0, 0, 'A late payment closes the newer renewal order.' ),
+	array( 'on-hold', 'on-hold', 500, 0, 1, 'A newer renewal order that waits for a payment stops being the active one and staff get a note.' ),
+	array( 'completed', 'completed', 404, 1, 0, 'Staff get a note when both renewal orders were paid.' ),
+);
+foreach ( $settle_cases as list( $status, $after, $active_id, $paid_notes, $other_notes, $message ) ) {
+	$GLOBALS['renewal_test_subscription'] = array( 'id' => 31, 'renewal_order_id' => 404 );
+	$other = new Renewal_Test_Order( 404, $valid_meta, $status );
+	$paid = new Renewal_Test_Order( 500, $valid_meta, 'completed' );
+	$GLOBALS['renewal_test_orders'] = array( 404 => $other, 500 => $paid );
+	$settle->invoke( null, $paid );
+	renewal_safety_check( $other->get_status() === $after && $GLOBALS['renewal_test_subscription']['renewal_order_id'] === $active_id && count( $paid->notes ) === $paid_notes && count( $other->notes ) === $other_notes, $message );
+}
 
 $subscriptions_source = file_get_contents( dirname( __DIR__ ) . '/includes/class-mmgwc-subscriptions.php' );
 $account_source = file_get_contents( dirname( __DIR__ ) . '/includes/class-mmgwc-myaccount.php' );

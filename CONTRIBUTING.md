@@ -30,6 +30,6 @@ This checks PHP and JavaScript syntax, runs the tests in `tests/` and confirms t
 
 1. Set the same version in the plugin header, `MMGWC_VERSION` and the `Stable tag` in `readme.txt`.
 2. Add the changes to `CHANGELOG.md` and `readme.txt`.
-3. Merge to `main`, then run `bin/release.sh` from a clean checkout of `main` with the release signing key in `MMGWC_SIGNING_KEY`.
+3. Merge to `main`, then run `bin/release.sh` from a clean checkout of `main` with `MMGWC_SIGNING_KEY_COMMAND` set to a command that prints the release signing key.
 
 The script tests the code, builds the ZIP with its SHA-256 checksum and signature and publishes them as a GitHub release. Stores refuse a release without a valid signature. Stores are offered the update on their next WordPress update check.

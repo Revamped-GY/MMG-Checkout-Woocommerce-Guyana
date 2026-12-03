@@ -269,8 +269,13 @@ final class MMGWC_Payment_Context {
 				return 'This payment link has expired. Ask the store for a new one.';
 			}
 		}
-		if ( (string) $order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) === 'yes' && class_exists( 'MMGWC_Subscriptions' ) && ! MMGWC_Subscriptions::is_active_renewal_order( $order ) ) {
-			return 'This renewal link has expired or was replaced. Ask the store for a new one, or renew from My Account.';
+		if ( (string) $order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) === 'yes' && class_exists( 'MMGWC_Subscriptions' ) ) {
+			if ( MMGWC_Subscriptions::is_payment_unresolved( $order ) ) {
+				return 'Your last payment for this renewal is still being checked. Please do not pay again.';
+			}
+			if ( ! MMGWC_Subscriptions::is_active_renewal_order( $order ) ) {
+				return 'This renewal link has expired or was replaced. Ask the store for a new one, or renew from My Account.';
+			}
 		}
 		return '';
 	}

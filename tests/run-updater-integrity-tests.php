@@ -104,6 +104,7 @@ $unsigned = array(
 	'A package without a signature' => array( 'package_signature' => '' ),
 	'A checksum the release key did not sign' => array( 'package_sha256' => str_repeat( '0', 64 ) ),
 	'An old signed package offered as a new version' => array( 'version' => '9.0.0' ),
+	'A signature that the PHP version of sodium rejects with an exception' => array( 'package_signature' => base64_encode( str_repeat( "\xff", 64 ) ) ),
 	'A signature that is not valid base64' => array( 'package_signature' => 'not a signature' ),
 );
 foreach ( $unsigned as $label => $change ) {

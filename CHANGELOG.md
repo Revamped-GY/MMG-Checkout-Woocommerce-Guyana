@@ -10,17 +10,21 @@ All notable changes to MMG Checkout for WooCommerce are recorded here. The forma
 
 ### Changed
 
-- A renewal payment that has no final result yet is not replaced by a new payment link and no reminder is sent for it. The customer and staff see why.
-- With **Lock price** on, the locked price is the price before coupons. Subscriptions that already have a locked price keep it.
+- While a renewal payment has no final result, its link takes no second payment, no new link replaces it and no reminder is sent. The customer and staff see why.
+- With **Lock renewal price** on, the locked price is the price before coupons. A subscription that was not renewed yet is corrected at its next renewal. A subscription that was already renewed keeps its stored price. If a coupon lowered that price, unlock it under Subscriptions to charge the current product price.
 
 ### Fixed
 
-- When a replaced renewal link is paid late, the newer link closes so the customer is not asked to pay for the same period again.
+- When a replaced renewal link is paid late, the newer link closes so the customer is not asked to pay for the same period again. An order note tells staff when both were paid.
+- The total of a renewal order uses the locked price. It used the current product price before.
+- A price locked for one subscriber stays locked after a renewal.
+- A reminder is not sent when the customer pays while reminders are being sent.
+- Locking a price without an earlier order works on stores that enter prices with tax.
 - **Send reminder** says when no reminder was sent.
 
 ### Security
 
-- Releases carry an Ed25519 signature. From this version on, WordPress installs an update only when the signature, version and SHA-256 checksum match.
+- Releases carry an Ed25519 signature. From this version on, one-click and automatic updates are installed only when the signature, version and SHA-256 checksum match.
 
 ## [2.17.0] - 2026-12-03
 
