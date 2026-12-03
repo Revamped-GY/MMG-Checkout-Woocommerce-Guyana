@@ -4,7 +4,7 @@ Tags: mmg, guyana, payment gateway, mobile money, woocommerce
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.18.0
+Stable tag: 2.19.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -79,6 +79,14 @@ Yes. Turn on conversion under Settings → Currency. The order is charged in Guy
 Keys and passwords are encrypted in your WordPress database. You can also set them in wp-config.php. They are never written to the logs.
 
 == Changelog ==
+
+= 2.19.0 =
+
+* Every MMG Checkout admin page uses the design of the settings page and works on phones.
+* The menu lists daily work first. Role Manager is now Staff access and Features Manager is now Features.
+* Payment requests and subscriptions can be filtered by status, with counts.
+* The product and customer search boxes on Create payment request and Subscriptions load again.
+* Stop after missed periods in the subscription settings is saved.
 
 = 2.18.0 =
 

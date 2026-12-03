@@ -2,6 +2,27 @@
 
 All notable changes to MMG Checkout for WooCommerce are recorded here. The format follows Keep a Changelog and the project follows Semantic Versioning.
 
+## [2.19.0] - 2026-12-03
+
+### Changed
+
+- Every MMG Checkout admin page now uses the design of the settings page: a header with the main action, cards, tables with status labels and layouts that work on phones.
+- The menu lists daily work first: Overview, Payment requests, QR payments, Subscriptions, then reports, set-up and tools. **Create payment request** opens from Payment requests. Features Manager is now **Features** and Role Manager is now **Staff access**.
+- Overview shows the payment status, counts for the last 30 days and the steps to set up MMG or clear a stuck payment.
+- Payment requests can be filtered by Unpaid, On hold, Paid and Cancelled, with a count for each. Each request shows when its link expires.
+- Subscriptions can be filtered by status, with a count for each. Less common actions are in a menu on each row, and cancelling asks first.
+- Exports uses one set of filters for both files. A changed filter applies without pressing Apply.
+- Analytics shows the last 7 or 30 days.
+- Staff access shows every part against every role in one table.
+- Logs show the newest line first and can be filtered to warnings and errors.
+
+### Fixed
+
+- The product and customer search boxes on Create payment request and Subscriptions load again.
+- Diagnostics says whether **Refresh exchange rate** worked.
+- QR payments says when the link type is saved.
+- **Stop after missed periods** in the subscription reminder settings is saved. It went back to 0 before.
+
 ## [2.18.0] - 2026-12-03
 
 ### Added

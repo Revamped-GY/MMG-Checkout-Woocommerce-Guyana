@@ -20,41 +20,46 @@ final class MMGWC_Analytics {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'mmg-checkout-woocommerce' ) );
 		}
 
+		$range = isset( $_GET['range'] ) && sanitize_key( wp_unslash( $_GET['range'] ) ) === 'week' ? 'week' : 'month';
+		$ranges = array(
+			'week'  => array( 'label' => 'Last 7 days', 'days' => 7 ),
+			'month' => array( 'label' => 'Last 30 days', 'days' => 30 ),
+		);
+
+		echo '<div class="wrap mmgwc-wrap">';
+		$actions = array();
+		if ( MMGWC_Features::is_enabled( 'exports' ) && MMGWC_Features::user_can( 'exports' ) ) {
+			$actions[] = array( 'label' => 'Export orders', 'url' => admin_url( 'admin.php?page=mmgwc-exports' ), 'icon' => 'dashicons-download' );
+		}
+		MMGWC_Admin_UI::brandbar( 'Analytics', array(
+			'lead'    => 'Totals for WooCommerce orders paid with MMG Checkout.',
+			'actions' => $actions,
+		) );
+
 		if ( ! function_exists( 'wc_get_orders' ) ) {
-			echo '<div class="wrap mmgwc-wrap">';
-			if ( class_exists( 'MMGWC_Admin_UI' ) ) {
-				MMGWC_Admin_UI::brandbar( 'Analytics' );
-			}
-			echo '<p>WooCommerce is not active.</p></div>';
+			echo '<div class="notice notice-warning"><p>WooCommerce is not active.</p></div></div>';
 			return;
 		}
 
-		$now = time();
+		$stats = self::compute_stats( gmdate( 'Y-m-d H:i:s', time() - ( $ranges[ $range ]['days'] * DAY_IN_SECONDS ) ) );
 
-		$week_start  = gmdate( 'Y-m-d H:i:s', $now - ( 7 * DAY_IN_SECONDS ) );
-		$month_start = gmdate( 'Y-m-d H:i:s', $now - ( 30 * DAY_IN_SECONDS ) );
-
-		$week  = self::compute_stats( $week_start );
-		$month = self::compute_stats( $month_start );
-
-		echo '<div class="wrap mmgwc-wrap">';
-		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
-			MMGWC_Admin_UI::brandbar( 'Analytics' );
-		}
-		echo '<p>Quick totals for MMG Checkout orders. This reads WooCommerce orders that used the <strong>MMG Checkout</strong> gateway.</p>';
-
-		if ( ! empty( $month['truncated'] ) ) {
-			echo '<div class="notice notice-warning"><p>More than ' . esc_html( number_format_i18n( self::MAX_ORDERS_SCANNED ) ) . ' MMG orders exist in the last 30 days. This dashboard shows the most recent ' . esc_html( number_format_i18n( self::MAX_ORDERS_SCANNED ) ) . ' only. Use Exports for a full report.</p></div>';
+		if ( ! empty( $stats['truncated'] ) ) {
+			echo '<div class="notice notice-warning"><p>More than ' . esc_html( number_format_i18n( self::MAX_ORDERS_SCANNED ) ) . ' MMG orders exist in this period. These figures cover the most recent ' . esc_html( number_format_i18n( self::MAX_ORDERS_SCANNED ) ) . ' only. Use Exports for a full report.</p></div>';
 		}
 
-		echo '<h2>This week</h2>';
-		self::render_stats_block( $week );
+		echo '<div class="mmgwc-toolbar is-bare"><ul class="mmgwc-segments" aria-label="Period">';
+		foreach ( $ranges as $key => $info ) {
+			$url = add_query_arg( 'range', $key, admin_url( 'admin.php?page=mmgwc-analytics' ) );
+			echo '<li><a href="' . esc_url( $url ) . '"' . ( $range === $key ? ' aria-current="page"' : '' ) . '>' . esc_html( $info['label'] ) . '</a></li>';
+		}
+		echo '</ul></div>';
 
-		echo '<h2>This month</h2>';
-		self::render_stats_block( $month );
+		self::render_stats_block( $stats );
 
-		echo '<h2>Top products (last 30 days)</h2>';
-		self::render_top_products( $month['top_products'] ?? array() );
+		echo '<div class="mmgwc-columns">';
+		self::render_results( $stats );
+		self::render_top_products( $stats['top_products'] ?? array() );
+		echo '</div>';
 
 		echo '</div>';
 	}
@@ -164,45 +169,69 @@ final class MMGWC_Analytics {
 	}
 
 	private static function render_stats_block( array $s ): void {
-		$count = absint( $s['count'] ?? 0 );
-		$success = absint( $s['success'] ?? 0 );
-		$failed = absint( $s['failed'] ?? 0 );
-		$cancelled = absint( $s['cancelled'] ?? 0 );
-		$pending = absint( $s['pending'] ?? 0 );
-		$other = absint( $s['other'] ?? 0 );
+		$count        = absint( $s['count'] ?? 0 );
+		$success      = absint( $s['success'] ?? 0 );
 		$success_rate = isset( $s['success_rate'] ) ? (float) $s['success_rate'] : 0.0;
+		$store_total  = isset( $s['total_store'] ) ? (float) $s['total_store'] : 0.0;
+		$gyd_total    = isset( $s['total_gyd'] ) ? (float) $s['total_gyd'] : 0.0;
 
-		$store_total = isset( $s['total_store'] ) ? (float) $s['total_store'] : 0.0;
-		$gyd_total = isset( $s['total_gyd'] ) ? (float) $s['total_gyd'] : 0.0;
-
-		echo '<table class="widefat striped" style="max-width:880px;">';
-		echo '<tbody>';
-		echo '<tr><th style="width:260px;">Orders</th><td>' . esc_html( (string) $count ) . '</td></tr>';
-		echo '<tr><th>Successful</th><td>' . esc_html( (string) $success ) . ' (' . esc_html( (string) $success_rate ) . '%)</td></tr>';
-		echo '<tr><th>Pending</th><td>' . esc_html( (string) $pending ) . '</td></tr>';
-		echo '<tr><th>Failed</th><td>' . esc_html( (string) $failed ) . '</td></tr>';
-		echo '<tr><th>Cancelled</th><td>' . esc_html( (string) $cancelled ) . '</td></tr>';
-		if ( $other > 0 ) {
-			echo '<tr><th>Other statuses</th><td>' . esc_html( (string) $other ) . '</td></tr>';
+		$tiles = array(
+			array( 'MMG orders', number_format_i18n( $count ), '' ),
+			array( 'Paid', number_format_i18n( $success ), $count > 0 ? number_format_i18n( $success_rate, 1 ) . '% of orders' : '' ),
+			array( 'Order total', wp_strip_all_tags( wc_price( $store_total ) ), 'Store currency, all statuses' ),
+			array( 'Charged through MMG', 'GYD ' . number_format_i18n( $gyd_total, 0 ), 'All statuses' ),
+		);
+		echo '<div class="mmgwc-stats">';
+		foreach ( $tiles as $tile ) {
+			echo '<div class="mmgwc-stat"><p class="mmgwc-stat-label">' . esc_html( $tile[0] ) . '</p><p class="mmgwc-stat-value">' . esc_html( $tile[1] ) . '</p>';
+			if ( $tile[2] !== '' ) {
+				echo '<p class="mmgwc-stat-note">' . esc_html( $tile[2] ) . '</p>';
+			}
+			echo '</div>';
 		}
-		echo '<tr><th>Total (store currency)</th><td>' . wp_kses_post( wc_price( $store_total ) ) . '</td></tr>';
-		echo '<tr><th>Total charged (GYD)</th><td>' . esc_html( number_format_i18n( $gyd_total, 0 ) ) . '</td></tr>';
-		echo '</tbody>';
-		echo '</table>';
+		echo '</div>';
+	}
+
+	private static function render_results( array $s ): void {
+		$count = absint( $s['count'] ?? 0 );
+		$rows  = array(
+			array( 'Paid', absint( $s['success'] ?? 0 ), 'good' ),
+			array( 'Waiting for payment', absint( $s['pending'] ?? 0 ), 'warn' ),
+			array( 'Failed', absint( $s['failed'] ?? 0 ), 'bad' ),
+			array( 'Cancelled', absint( $s['cancelled'] ?? 0 ), 'neutral' ),
+		);
+		if ( absint( $s['other'] ?? 0 ) > 0 ) {
+			$rows[] = array( 'Other statuses', absint( $s['other'] ), 'neutral' );
+		}
+
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Order results</h2><p>What happened to each MMG order.</p></div></div>';
+		if ( $count === 0 ) {
+			MMGWC_Admin_UI::empty_state( 'dashicons-chart-bar', 'No MMG orders in this period', '' );
+			echo '</section>';
+			return;
+		}
+		echo '<ul class="mmgwc-bars">';
+		foreach ( $rows as $row ) {
+			$share = round( ( $row[1] / $count ) * 100 );
+			echo '<li class="is-' . esc_attr( $row[2] ) . '"><span>' . esc_html( $row[0] ) . '</span><strong>' . esc_html( number_format_i18n( $row[1] ) ) . '</strong>';
+			echo '<span class="mmgwc-bar" aria-hidden="true"><span style="inline-size:' . esc_attr( (string) $share ) . '%"></span></span></li>';
+		}
+		echo '</ul></section>';
 	}
 
 	private static function render_top_products( array $rows ): void {
+		echo '<section class="mmgwc-card is-flush"><div class="mmgwc-card-head is-padded"><div><h2>Top products</h2><p>By quantity sold in MMG orders.</p></div></div>';
 		if ( empty( $rows ) ) {
-			echo '<p>No data yet.</p>';
+			MMGWC_Admin_UI::empty_state( 'dashicons-products', 'No products sold yet', '' );
+			echo '</section>';
 			return;
 		}
-		echo '<table class="widefat striped" style="max-width:880px;">';
-		echo '<thead><tr><th>Product</th><th>Qty</th></tr></thead><tbody>';
+		echo '<div class="mmgwc-table-scroll"><table class="mmgwc-table"><thead><tr><th scope="col">Product</th><th scope="col" class="is-num">Quantity</th></tr></thead><tbody>';
 		foreach ( $rows as $r ) {
 			$name = isset( $r['name'] ) ? (string) $r['name'] : '';
-			$qty = absint( $r['qty'] ?? 0 );
-			echo '<tr><td>' . esc_html( $name ) . '</td><td>' . esc_html( (string) $qty ) . '</td></tr>';
+			$qty  = absint( $r['qty'] ?? 0 );
+			echo '<tr><td>' . esc_html( $name ) . '</td><td class="is-num">' . esc_html( number_format_i18n( $qty ) ) . '</td></tr>';
 		}
-		echo '</tbody></table>';
+		echo '</tbody></table></div></section>';
 	}
 }

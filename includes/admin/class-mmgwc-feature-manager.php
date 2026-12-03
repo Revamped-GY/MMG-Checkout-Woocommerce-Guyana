@@ -26,50 +26,49 @@ final class MMGWC_Feature_Manager {
 		}
 
 		echo '<div class="wrap mmgwc-wrap">';
-		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
-			MMGWC_Admin_UI::brandbar( 'Features Manager' );
-		}
-		echo '<p>Enable or disable plugin modules. Disabled modules stop running and are removed from the MMG Checkout menu.</p>';
-		echo '<p><strong>Tip:</strong> If you disable a module, any existing data stays in WooCommerce, but the module UI and hooks stop.</p>';
+		MMGWC_Admin_UI::brandbar( 'Features', array(
+			'lead' => 'Turn off the parts of MMG Checkout this store does not use. They leave the menu and stop running. Their saved data stays.',
+		) );
 
 		if ( isset( $_GET['updated'] ) && $_GET['updated'] === '1' ) {
-			echo '<div class="notice notice-success"><p>Features updated.</p></div>';
+			echo '<div class="notice notice-success"><p>Features saved.</p></div>';
 		}
 
 		$action = admin_url( 'admin-post.php' );
-		echo '<form method="post" action="' . esc_url( $action ) . '">';
+		echo '<form method="post" action="' . esc_url( $action ) . '" class="mmgwc-stack mmgwc-narrow">';
 		echo '<input type="hidden" name="action" value="mmgwc_save_features">';
 		wp_nonce_field( 'mmgwc_save_features', 'mmgwc_nonce' );
 
-		echo '<table class="widefat striped" style="max-width: 1100px;">';
-		echo '<thead><tr>';
-		echo '<th style="width:280px;">Feature</th>';
-		echo '<th>Description</th>';
-		echo '<th style="width:140px;">Enabled</th>';
-		echo '</tr></thead><tbody>';
-
+		$optional = array();
+		$always   = array();
 		foreach ( $registry as $slug => $def ) {
-			$label  = (string) ( $def['label'] ?? $slug );
-			$desc   = (string) ( $def['desc'] ?? '' );
-			$locked = ! empty( $def['locked'] );
-			$enabled = $locked ? true : ( isset( $flags[ $slug ] ) ? (bool) $flags[ $slug ] : ! empty( $def['default'] ) );
-
-			echo '<tr>';
-			echo '<td><strong>' . esc_html( $label ) . '</strong><br><code>' . esc_html( $slug ) . '</code></td>';
-			echo '<td>' . esc_html( $desc ) . '</td>';
-			echo '<td>';
-			if ( $locked ) {
-				echo '<span class="dashicons dashicons-lock" style="vertical-align:middle;"></span> <span>Always on</span>';
-				echo '<input type="hidden" name="features[' . esc_attr( $slug ) . ']" value="1">';
+			if ( ! empty( $def['locked'] ) ) {
+				$always[ $slug ] = $def;
 			} else {
-				echo '<label><input type="checkbox" name="features[' . esc_attr( $slug ) . ']" value="1" ' . checked( $enabled, true, false ) . '> Enabled</label>';
+				$optional[ $slug ] = $def;
 			}
-			echo '</td>';
-			echo '</tr>';
 		}
 
-		echo '</tbody></table>';
-		submit_button( 'Save features', 'primary' );
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Optional parts</h2></div></div>';
+		echo '<div class="mmgwc-switches">';
+		foreach ( $optional as $slug => $def ) {
+			$enabled = isset( $flags[ $slug ] ) ? (bool) $flags[ $slug ] : ! empty( $def['default'] );
+			$id = 'mmgwc-feature-' . $slug;
+			echo '<div class="mmgwc-field mmgwc-toggle"><label for="' . esc_attr( $id ) . '"><span class="mmgwc-label">' . esc_html( (string) ( $def['label'] ?? $slug ) ) . '</span>';
+			echo '<input type="checkbox" role="switch" id="' . esc_attr( $id ) . '" name="features[' . esc_attr( $slug ) . ']" value="1" aria-describedby="' . esc_attr( $id ) . '-hint"' . checked( $enabled, true, false ) . '></label>';
+			echo '<p class="mmgwc-hint" id="' . esc_attr( $id ) . '-hint">' . esc_html( (string) ( $def['desc'] ?? '' ) ) . '</p></div>';
+		}
+		echo '</div></section>';
+
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Always on</h2><p>MMG Checkout needs these to work.</p></div></div>';
+		echo '<ul class="mmgwc-checks">';
+		foreach ( $always as $slug => $def ) {
+			echo '<li><span class="dashicons dashicons-lock" aria-hidden="true"></span><span><strong>' . esc_html( (string) ( $def['label'] ?? $slug ) ) . '</strong>' . esc_html( (string) ( $def['desc'] ?? '' ) ) . '</span>';
+			echo '<input type="hidden" name="features[' . esc_attr( $slug ) . ']" value="1"></li>';
+		}
+		echo '</ul></section>';
+
+		echo '<div class="mmgwc-form-actions"><button type="submit" class="button button-primary">Save features</button></div>';
 		echo '</form>';
 		echo '</div>';
 	}

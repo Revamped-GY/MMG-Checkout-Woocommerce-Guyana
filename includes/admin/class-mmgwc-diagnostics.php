@@ -80,82 +80,119 @@ final class MMGWC_Diagnostics {
 		$conversion_enabled = (string) MMGWC_Settings::get( 'currency_conversion', 'no' ) === 'yes';
 
 		echo '<div class="wrap mmgwc-wrap">';
-		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
-			MMGWC_Admin_UI::brandbar( 'Diagnostics' );
+		$actions = array();
+		if ( MMGWC_Features::is_enabled( 'support_bundle' ) && MMGWC_Features::user_can( 'support_bundle' ) ) {
+			$actions[] = array( 'label' => 'Create support bundle', 'url' => admin_url( 'admin.php?page=mmgwc-support-bundle' ), 'icon' => 'dashicons-download' );
 		}
-		echo '<p>This page helps you confirm your environment and MMG settings quickly.</p>';
+		MMGWC_Admin_UI::brandbar( 'Diagnostics', array(
+			'lead'    => 'Checks on this server and the MMG setup. Share this page with support when something does not work.',
+			'actions' => $actions,
+		) );
 
-		echo '<h2>Environment</h2>';
-		echo '<table class="widefat striped" style="max-width: 980px">';
-		echo '<tbody>';
-		echo '<tr><th style="width:260px">Plugin version</th><td>' . esc_html( MMGWC_VERSION ) . '</td></tr>';
-		echo '<tr><th>WordPress</th><td>' . esc_html( $wp_version ) . '</td></tr>';
-		echo '<tr><th>WooCommerce</th><td>' . esc_html( $wc_version ) . '</td></tr>';
-		echo '<tr><th>PHP</th><td>' . esc_html( $php_version ) . '</td></tr>';
-		echo '<tr><th>OpenSSL</th><td>' . ( $has_openssl ? 'Available' : '<span style="color:#b32d2e">Missing</span>' ) . '</td></tr>';
-		echo '<tr><th>Permalinks</th><td>' . ( $permalink_structure !== '' ? 'Pretty permalinks enabled' : '<span style="color:#b32d2e">Plain permalinks</span> (still works, but pretty permalinks are recommended)' ) . '</td></tr>';
-		echo '<tr><th>Mode</th><td>' . esc_html( ucfirst( $mode ) ) . '</td></tr>';
-		echo '<tr><th>Debug logging</th><td>' . esc_html( $debug ) . ' (Logs: <a href="' . esc_url( $logs_url ) . '">WooCommerce → Status → Logs</a>, source: <code>' . esc_html( MMGWC_LOG_SOURCE ) . '</code>)</td></tr>';
-		echo '</tbody>';
-		echo '</table>';
+		$fx_notices = array(
+			'ok'      => array( 'success', 'Exchange rate refreshed.' ),
+			'failed'  => array( 'error', 'The exchange rate could not be refreshed. Try again later or check the logs.' ),
+			'invalid' => array( 'error', 'The exchange rate could not be refreshed for this currency.' ),
+		);
+		$fx_result = isset( $_GET['fx_refresh'] ) ? sanitize_key( wp_unslash( $_GET['fx_refresh'] ) ) : '';
+		if ( isset( $fx_notices[ $fx_result ] ) ) {
+			echo '<div class="notice notice-' . esc_attr( $fx_notices[ $fx_result ][0] ) . '"><p>' . esc_html( $fx_notices[ $fx_result ][1] ) . '</p></div>';
+		}
 
-		echo '<h2>Callback URLs</h2>';
-		echo '<p>Use either callback URL depending on what MMG accepts. The plugin supports both formats.</p>';
-		echo '<ul>';
-		echo '<li><strong>Recommended</strong>: <code>' . esc_html( $callback ) . '</code></li>';
-		echo '<li>Pretty format: <code>' . esc_html( $callback_pretty ) . '</code></li>';
-		echo '</ul>';
-
-		echo '<h2>Credential checks</h2>';
 		$active = MMGWC_Settings::get_config( $mode );
+		$labels = array(
+			'checkout_url'  => 'Checkout address',
+			'merchant_id'   => 'Merchant ID',
+			'client_id'     => 'Client ID',
+			'merchant_name' => 'Merchant name',
+			'secret_key'    => 'Secret key',
+			'public_key'    => 'Public key',
+			'private_key'   => 'Private key',
+		);
 		$missing = array();
-		foreach ( array( 'checkout_url', 'merchant_id', 'client_id', 'merchant_name', 'secret_key', 'public_key', 'private_key' ) as $k ) {
+		foreach ( $labels as $k => $label ) {
 			if ( empty( $active[ $k ] ) ) {
-				$missing[] = $k;
+				$missing[] = $label;
 			}
 		}
+		$mode_name = $mode === 'live' ? 'Live' : 'Test';
 
-		if ( empty( $missing ) ) {
-			echo '<p><span style="color:#046b2c">Active mode credentials look complete.</span></p>';
-		} else {
-			echo '<p><span style="color:#b32d2e">Active mode is missing:</span> <code>' . esc_html( implode( ', ', $missing ) ) . '</code></p>';
-			echo '<p>Go to <strong>MMG Checkout → Settings</strong> and complete the missing fields.</p>';
+		$checks = array();
+		$checks[] = empty( $missing )
+			? array( 'good', $mode_name . ' account details are complete', 'MMG checkout uses the ' . $mode_name . ' account.' )
+			: array( 'bad', $mode_name . ' account details are missing', 'Missing: ' . implode( ', ', $missing ) . '.' );
+		$checks[] = $has_openssl
+			? array( 'good', 'OpenSSL is available', 'Needed to protect payment data sent to MMG.' )
+			: array( 'bad', 'OpenSSL is missing', 'Ask your host to enable the PHP OpenSSL extension. MMG checkout cannot work without it.' );
+		$checks[] = $permalink_structure !== ''
+			? array( 'good', 'Pretty permalinks are on', 'MMG can reach the store with either address format.' )
+			: array( 'warn', 'Plain permalinks are in use', 'MMG checkout still works with the first response address. Pretty permalinks are recommended.' );
+		$checks[] = array( 'good', 'Debug logging is ' . strtolower( $debug ), 'Log source: ' . MMGWC_LOG_SOURCE . '.' );
+
+		echo '<div class="mmgwc-columns is-wide-start">';
+		echo '<div class="mmgwc-stack">';
+
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Checks</h2></div>';
+		if ( ! empty( $missing ) && MMGWC_Features::user_can( 'settings' ) ) {
+			echo '<a class="button" href="' . esc_url( MMGWC_Settings_Page::url( 'account' ) ) . '">Complete account details</a>';
 		}
-
-		echo '<h2>Currency conversion</h2>';
-		echo '<table class="widefat striped" style="max-width: 980px"><tbody>';
-		echo '<tr><th style="width:260px">Store currency</th><td>' . esc_html( $store_currency !== '' ? $store_currency : 'Unknown' ) . '</td></tr>';
-		echo '<tr><th>Conversion enabled</th><td>' . ( $conversion_enabled ? '<span style="color:#046b2c">Yes</span>' : '<span style="color:#b32d2e">No</span>' ) . '</td></tr>';
-
-		if ( $store_currency !== '' && $store_currency !== 'GYD' ) {
-			$rate_row = 'Not available';
-			$meta_row = '';
-			try {
-				$info = MMGWC_FX::get_rate_to_gyd( $store_currency, false );
-				$rate_row = '1 ' . esc_html( $store_currency ) . ' = ' . esc_html( (string) $info['rate'] ) . ' GYD';
-				$meta_row = ( $info['date'] !== '' ? 'Date: ' . esc_html( (string) $info['date'] ) . '. ' : '' ) . 'Source: ' . esc_html( (string) $info['source'] ) . ( ! empty( $info['cached'] ) ? ' (cached)' : '' );
-			} catch ( Exception $e ) {
-				$rate_row = '<span style="color:#b32d2e">Could not fetch rate</span> (' . esc_html( $e->getMessage() ) . ')';
-			}
-			echo '<tr><th>Latest rate</th><td>' . $rate_row . '<br><span class="description">' . $meta_row . '</span></td></tr>';
-			echo '<tr><th>Rounding</th><td>Converted amount is rounded to the nearest <strong>100 GYD</strong> before sending to MMG.</td></tr>';
-		} else {
-			echo '<tr><th>Latest rate</th><td>Not needed (store currency is GYD).</td></tr>';
+		echo '</div><ul class="mmgwc-checks">';
+		$icons = array( 'good' => 'dashicons-yes-alt', 'warn' => 'dashicons-warning', 'bad' => 'dashicons-dismiss' );
+		foreach ( $checks as $check ) {
+			echo '<li class="is-' . esc_attr( $check[0] ) . '"><span class="dashicons ' . esc_attr( $icons[ $check[0] ] ) . '" aria-hidden="true"></span><span><strong>' . esc_html( $check[1] ) . '</strong>' . esc_html( $check[2] ) . '</span></li>';
 		}
-		echo '</tbody></table>';
+		echo '</ul></section>';
 
+		$addresses = $callback === $callback_pretty ? array( 'Address' => $callback ) : array( 'Standard' => $callback, 'Pretty format' => $callback_pretty );
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>' . ( count( $addresses ) > 1 ? 'Response addresses' : 'Response address' ) . '</h2><p>MMG sends payment results to this store.' . ( count( $addresses ) > 1 ? ' Both addresses work. Give MMG the first unless they ask for the other format.' : '' ) . '</p></div></div>';
+		foreach ( $addresses as $label => $url ) {
+			echo '<div class="mmgwc-field"><span class="mmgwc-label">' . esc_html( $label ) . '</span><div class="mmgwc-copyline"><code>' . esc_html( $url ) . '</code>';
+			echo '<button type="button" class="button" data-mmgwc-copy="' . esc_attr( $url ) . '" hidden>Copy</button></div></div>';
+		}
+		echo '</section>';
+
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Currency conversion</h2></div>';
 		if ( $store_currency !== '' && $store_currency !== 'GYD' ) {
-			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin-top:12px;">';
+			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 			echo '<input type="hidden" name="action" value="mmgwc_refresh_fx">';
 			echo '<input type="hidden" name="currency" value="' . esc_attr( $store_currency ) . '">';
 			wp_nonce_field( 'mmgwc_refresh_fx', 'mmgwc_nonce' );
-			echo '<p><button type="submit" class="button">Refresh exchange rate</button></p>';
+			echo '<button type="submit" class="button"><span class="dashicons dashicons-update" aria-hidden="true"></span>Refresh exchange rate</button>';
 			echo '</form>';
 		}
+		echo '</div><dl class="mmgwc-rows">';
+		echo '<div><dt>Store currency</dt><dd>' . esc_html( $store_currency !== '' ? $store_currency : 'Unknown' ) . '</dd></div>';
+		if ( $store_currency !== '' && $store_currency !== 'GYD' ) {
+			echo '<div><dt>Conversion to GYD</dt><dd>' . MMGWC_Admin_UI::badge( $conversion_enabled ? 'On' : 'Off', $conversion_enabled ? 'good' : 'bad' ) . '</dd></div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- badge escapes.
+			try {
+				$info = MMGWC_FX::get_rate_to_gyd( $store_currency, false );
+				echo '<div><dt>Latest rate</dt><dd>1 ' . esc_html( $store_currency ) . ' = ' . esc_html( (string) $info['rate'] ) . ' GYD';
+				$meta = ( $info['date'] !== '' ? 'Dated ' . (string) $info['date'] . '. ' : '' ) . 'Source: ' . (string) $info['source'] . ( ! empty( $info['cached'] ) ? ' (saved copy)' : '' ) . '.';
+				echo '<p class="mmgwc-hint">' . esc_html( $meta ) . '</p></dd></div>';
+			} catch ( Exception $e ) {
+				echo '<div><dt>Latest rate</dt><dd>' . MMGWC_Admin_UI::badge( 'Could not fetch the rate', 'bad' ) . '<p class="mmgwc-hint">' . esc_html( $e->getMessage() ) . '</p></dd></div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- badge escapes.
+			}
+			echo '<div><dt>Rounding</dt><dd>The converted amount is rounded to the nearest 100 GYD before it is sent to MMG.</dd></div>';
+		} else {
+			echo '<div><dt>Conversion to GYD</dt><dd>Not needed. The store already uses GYD.</dd></div>';
+		}
+		echo '</dl></section>';
 
-		echo '<h2>Optional: Store credentials in wp-config.php</h2>';
-		echo '<p>If you prefer not to store secrets in the database, you can define constants in <code>wp-config.php</code>. Any constant you define will override the gateway settings.</p>';
-		echo '<pre style="max-width: 980px; white-space: pre-wrap;">';
+		echo '</div>';
+
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>This server</h2></div></div><dl class="mmgwc-rows">';
+		echo '<div><dt>MMG Checkout</dt><dd>' . esc_html( MMGWC_VERSION ) . '</dd></div>';
+		echo '<div><dt>WordPress</dt><dd>' . esc_html( $wp_version ) . '</dd></div>';
+		echo '<div><dt>WooCommerce</dt><dd>' . esc_html( $wc_version ) . '</dd></div>';
+		echo '<div><dt>PHP</dt><dd>' . esc_html( $php_version ) . '</dd></div>';
+		echo '<div><dt>Account in use</dt><dd>' . MMGWC_Admin_UI::badge( $mode_name, $mode === 'live' ? 'good' : 'info' ) . '</dd></div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- badge escapes.
+		echo '<div><dt>Logs</dt><dd><a href="' . esc_url( $logs_url ) . '">WooCommerce logs</a></dd></div>';
+		echo '</dl></section>';
+
+		echo '</div>';
+
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Keep the keys in wp-config.php instead</h2><p>Optional. A constant defined in <code>wp-config.php</code> replaces the matching setting, so the secret never goes into the database.</p></div></div>';
+		echo '<pre class="mmgwc-code">';
 		echo esc_html(
 			"// General\n" .
 			"define('MMGWC_MODE', 'sandbox'); // or 'live'\n" .
@@ -193,7 +230,7 @@ final class MMGWC_Diagnostics {
 			"define('MMGWC_LIVE_API_PASSWORD', '...');\n" .
 			"define('MMGWC_LIVE_API_CREDIT_ACCOUNT_ID', '...');\n"
 		);
-		echo '</pre>';
+		echo '</pre></section>';
 
 		echo '</div>';
 	}

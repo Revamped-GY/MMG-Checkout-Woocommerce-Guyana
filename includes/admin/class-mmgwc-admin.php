@@ -700,11 +700,12 @@ final class MMGWC_Admin {
 	}
 
 	/**
-	 * Say why customers cannot pay with MMG. The settings page shows this itself.
+	 * Say why customers cannot pay with MMG. Settings and Overview show this in their status card.
 	 */
 	public static function configuration_notice(): void {
 		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
-		if ( $page === 'mmgwc-settings' || ! current_user_can( 'manage_woocommerce' ) ) {
+		$has_status_card = $page === 'mmgwc-settings' || ( $page === 'mmgwc' && MMGWC_Features::user_can( 'settings' ) );
+		if ( $has_status_card || ! current_user_can( 'manage_woocommerce' ) ) {
 			return;
 		}
 		$mode = MMGWC_Settings::get_mode();

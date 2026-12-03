@@ -370,7 +370,14 @@ final class MMGWC_Settings_Page {
 		echo '</ul></div>';
 	}
 
-	private static function render_status( WC_Payment_Gateway $gateway ): void {
+	/**
+	 * The payment status card, linking to the Settings page from other pages.
+	 */
+	public static function render_status_card(): void {
+		self::render_status( self::gateway(), self::url() );
+	}
+
+	private static function render_status( WC_Payment_Gateway $gateway, string $link_base = '' ): void {
 		$mode = MMGWC_Settings::get_mode();
 		$enabled = self::value( $gateway, 'enabled' ) === 'yes';
 		$problems = self::problems( $mode );
@@ -402,7 +409,7 @@ final class MMGWC_Settings_Page {
 			}
 			echo '<ul>';
 			foreach ( $problems as $problem ) {
-				echo '<li><a href="#' . esc_attr( $problem['section'] ) . '">' . esc_html( $problem['text'] ) . '</a></li>';
+				echo '<li><a href="' . esc_url( $link_base . '#' . $problem['section'] ) . '">' . esc_html( $problem['text'] ) . '</a></li>';
 			}
 			echo '</ul>';
 		}
@@ -411,7 +418,7 @@ final class MMGWC_Settings_Page {
 		$approval = self::value( $gateway, 'initiated_enabled' ) === 'yes' ? self::approval_problems( $mode ) : array();
 		if ( ! empty( $approval ) ) {
 			echo '<div class="mmgwc-status is-warning"><p class="mmgwc-status-title"><span class="mmgwc-status-dot" aria-hidden="true"></span>App approval is on but not ready</p>';
-			echo '<ul><li><a href="#approval">' . esc_html( $approval[0]['text'] ) . '</a></li></ul></div>';
+			echo '<ul><li><a href="' . esc_url( $link_base . '#approval' ) . '">' . esc_html( $approval[0]['text'] ) . '</a></li></ul></div>';
 		}
 	}
 

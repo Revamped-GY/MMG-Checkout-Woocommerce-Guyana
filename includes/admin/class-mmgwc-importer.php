@@ -72,77 +72,71 @@ final class MMGWC_Importer {
 		}
 
 		echo '<div class="wrap mmgwc-wrap">';
-		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
-			MMGWC_Admin_UI::brandbar( 'Importer' );
+		$actions = array();
+		if ( MMGWC_Features::user_can( 'settings' ) ) {
+			$actions[] = array( 'label' => 'Open settings', 'url' => MMGWC_Settings_Page::url( 'account' ) );
 		}
-		echo '<p>MMG packages can contain Merchant Checkout files and an optional Merchant Initiated Postman environment:</p>';
-		echo '<ul style="list-style: disc; margin-left: 20px;">';
-		echo '<li><code>setup.cfg</code> (contains Merchant Name, Merchant ID, Client ID, Secret Key)</li>';
-		echo '<li><code>keys/…public.pem</code> (public key used to encrypt requests)</li>';
-		echo '<li><code>keys/…private.pem</code> (private key used to decrypt MMG response tokens)</li>';
-		echo '<li><code>*.postman_environment.json</code> (optional Merchant Initiated API values)</li>';
-		echo '</ul>';
-		echo '<p>You can upload the zip and the plugin will locate the files automatically. You can also upload the hosted files or Postman environment separately. Merchant Initiated values remain optional and do not control the standard hosted checkout.</p>';
-		echo '<p><strong>Files used here:</strong> Import the Merchant Checkout integration package for your account. MMG\'s <a href="https://mmg.gy/developer/Merchant%20Checkout.html" target="_blank" rel="noopener noreferrer">Merchant Checkout documentation</a> lists the Client ID, Merchant ID, Secret Key and PEM keys used by this plugin.</p>';
+		MMGWC_Admin_UI::brandbar( 'Importer', array(
+			'lead'    => 'Upload the ZIP file MMG sends for each account. The account details fill themselves in.',
+			'actions' => $actions,
+		) );
 
-		echo $notice;
+		echo $notice; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
 
-		echo '<hr />';
-		self::render_import_form( 'sandbox', 'Sandbox (UAT)' );
-		echo '<hr />';
-		self::render_import_form( 'live', 'Live (Production)' );
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>What is in the ZIP file</h2><p>MMG\'s <a href="https://mmg.gy/developer/Merchant%20Checkout.html" target="_blank" rel="noopener noreferrer">Merchant Checkout documentation</a> describes each file. Any file you upload replaces the saved one. Fields you leave empty keep their saved values.</p></div></div>';
+		echo '<dl class="mmgwc-rows">';
+		echo '<div><dt><code>setup.cfg</code></dt><dd>Merchant name, Merchant ID, Client ID and Secret Key.</dd></div>';
+		echo '<div><dt><code>…public.pem</code></dt><dd>The public key that protects what your store sends to MMG.</dd></div>';
+		echo '<div><dt><code>…private.pem</code></dt><dd>The private key that reads MMG\'s replies.</dd></div>';
+		echo '<div><dt><code>….postman_environment.json</code></dt><dd>Optional. Merchant Initiated API details, used for app approval only.</dd></div>';
+		echo '</dl></section>';
+
+		echo '<div class="mmgwc-columns">';
+		self::render_import_form( 'sandbox', 'Test account', 'Test' );
+		self::render_import_form( 'live', 'Live account', 'Live' );
+		echo '</div>';
 
 		echo '</div>';
 	}
 
-	private static function render_import_form( string $mode, string $label ): void {
+	private static function render_import_form( string $mode, string $title, string $short ): void {
 		$action_url = admin_url( 'admin-post.php' );
+		$id = static function ( string $name ) use ( $mode ): string {
+			return 'mmgwc_' . $name . '_' . $mode;
+		};
 
-		echo '<h2>' . esc_html( $label ) . '</h2>';
-		echo '<form method="post" action="' . esc_url( $action_url ) . '" enctype="multipart/form-data" style="max-width: 980px;">';
+		echo '<form method="post" action="' . esc_url( $action_url ) . '" enctype="multipart/form-data" class="mmgwc-card">';
+		echo '<div class="mmgwc-card-head"><div><h2>' . esc_html( $title ) . '</h2><p>' . esc_html( $mode === 'live' ? 'Real payments.' : 'Practice orders with your MMG Sandbox account.' ) . '</p></div></div>';
 		wp_nonce_field( 'mmgwc_import_files', 'mmgwc_nonce' );
 		echo '<input type="hidden" name="action" value="mmgwc_import_files" />';
 		echo '<input type="hidden" name="mmgwc_mode" value="' . esc_attr( $mode ) . '" />';
 
-		echo '<table class="form-table" role="presentation">';
-		echo '<tr><th scope="row"><label for="mmgwc_zip_' . esc_attr( $mode ) . '">MMG zip package (optional)</label></th>';
-		echo '<td><input type="file" id="mmgwc_zip_' . esc_attr( $mode ) . '" name="mmgwc_zip" accept=".zip" /> <p class="description">Upload the MMG zip package (max ' . esc_html( size_format( self::MAX_ZIP_BYTES ) ) . '). The plugin will auto-detect hosted files and <code>*.postman_environment.json</code>.</p></td></tr>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="' . esc_attr( $id( 'zip' ) ) . '">ZIP file from MMG</label>';
+		echo '<input type="file" id="' . esc_attr( $id( 'zip' ) ) . '" name="mmgwc_zip" accept=".zip" aria-describedby="' . esc_attr( $id( 'zip' ) ) . '_hint" />';
+		echo '<p class="mmgwc-hint" id="' . esc_attr( $id( 'zip' ) ) . '_hint">Up to ' . esc_html( size_format( self::MAX_ZIP_BYTES ) ) . '. The files inside are found automatically.</p></div>';
 
-		echo '<tr><th scope="row">Or upload separately</th><td>';
-		echo '<p><label for="mmgwc_cfg_' . esc_attr( $mode ) . '">setup.cfg</label><br />';
-		echo '<input type="file" id="mmgwc_cfg_' . esc_attr( $mode ) . '" name="mmgwc_cfg" accept=".cfg,.ini,.txt" /></p>';
+		echo '<details class="mmgwc-more"><summary>Upload the files one by one instead</summary>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="' . esc_attr( $id( 'cfg' ) ) . '">setup.cfg</label><input type="file" id="' . esc_attr( $id( 'cfg' ) ) . '" name="mmgwc_cfg" accept=".cfg,.ini,.txt" /></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="' . esc_attr( $id( 'public' ) ) . '">Public key (.public.pem)</label><input type="file" id="' . esc_attr( $id( 'public' ) ) . '" name="mmgwc_public_pem" accept=".pem" /></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="' . esc_attr( $id( 'private' ) ) . '">Private key (.private.pem)</label><input type="file" id="' . esc_attr( $id( 'private' ) ) . '" name="mmgwc_private_pem" accept=".pem" /></div>';
+		echo '</details>';
 
-		echo '<p><label for="mmgwc_public_' . esc_attr( $mode ) . '">Public key (.public.pem)</label><br />';
-		echo '<input type="file" id="mmgwc_public_' . esc_attr( $mode ) . '" name="mmgwc_public_pem" accept=".pem" /></p>';
-
-		echo '<p><label for="mmgwc_private_' . esc_attr( $mode ) . '">Private key (.private.pem)</label><br />';
-		echo '<input type="file" id="mmgwc_private_' . esc_attr( $mode ) . '" name="mmgwc_private_pem" accept=".pem" /></p>';
-
-		echo '<p class="description">If you upload the zip package, you do not need to upload these separately.</p>';
-		echo '</td></tr>';
-
-		echo '<tr><th scope="row"><label for="mmgwc_api_environment_' . esc_attr( $mode ) . '">Merchant Initiated environment (optional)</label></th>';
-		echo '<td><input type="file" id="mmgwc_api_environment_' . esc_attr( $mode ) . '" name="mmgwc_api_environment" accept=".json,application/json" />';
-		echo '<p class="description">Upload the MMG <code>*.postman_environment.json</code> file if it is not already inside the zip.</p></td></tr>';
-
-		echo '<tr><th scope="row">Merchant Initiated values (optional)</th><td>';
-		echo '<p class="description">These fields follow the order in MMG\'s Postman environment. Leave a field blank to keep its stored value. The access token and transaction fields are generated at runtime and are not imported.</p>';
+		echo '<details class="mmgwc-more"><summary>Merchant Initiated API details (optional)</summary>';
+		echo '<p class="mmgwc-hint">Only needed for app approval. The fields follow the order of MMG\'s Postman environment. The access token and transaction fields are created when needed and are not imported.</p>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="' . esc_attr( $id( 'api_environment' ) ) . '">Postman environment file</label><input type="file" id="' . esc_attr( $id( 'api_environment' ) ) . '" name="mmgwc_api_environment" accept=".json,application/json" />';
+		echo '<p class="mmgwc-hint">Only if it is not inside the ZIP file.</p></div>';
 		self::render_optional_api_field( $mode, 'api_key', 'x-api-key', 'password' );
 		self::render_optional_api_field( $mode, 'api_wss_mid', 'x-wss-mid', 'text', 'numeric' );
 		self::render_optional_api_field( $mode, 'api_password', 'PASSWORD', 'password' );
 		self::render_optional_api_field( $mode, 'api_wss_msecret', 'x-wss-msecret', 'password' );
 		self::render_optional_api_field( $mode, 'api_wss_mkey', 'x-wss-mkey', 'password' );
 		self::render_optional_api_field( $mode, 'api_mwallet_base_url', 'BASE_URL_MWALLET', 'url' );
-		echo '<p class="description"><code>creditParty.accountid</code> defaults to <code>x-wss-mid</code>. An existing credit-account override in the main settings is preserved.</p>';
-		echo '</td></tr>';
+		echo '<p class="mmgwc-hint"><code>creditParty.accountid</code> uses <code>x-wss-mid</code> unless the settings already hold a different credit account.</p>';
+		echo '</details>';
 
-		echo '<tr><th scope="row">Options</th><td>';
-		echo '<label><input type="checkbox" name="mmgwc_set_active_mode" value="1" /> Set Mode to ' . esc_html( $label ) . ' after importing</label>';
-		echo '</td></tr>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-checkline"><input type="checkbox" name="mmgwc_set_active_mode" value="1" /><span><strong>Switch the store to the ' . esc_html( $short ) . ' account</strong>After importing, MMG checkout uses this account.</span></label></div>';
 
-		echo '</table>';
-
-		submit_button( 'Import ' . $label, 'primary', 'mmgwc_import_submit' );
+		echo '<div class="mmgwc-form-actions"><button type="submit" class="button button-primary" name="mmgwc_import_submit" value="1">Import ' . esc_html( $short ) . ' account</button></div>';
 		echo '</form>';
 	}
 
@@ -152,8 +146,8 @@ final class MMGWC_Importer {
 		if ( $type === 'password' ) {
 			$attributes .= ' autocomplete="new-password"';
 		}
-		echo '<p><label for="' . esc_attr( $id ) . '"><code>' . esc_html( $label ) . '</code></label><br />';
-		echo '<input class="regular-text" type="' . esc_attr( $type ) . '" id="' . esc_attr( $id ) . '" name="mmgwc_' . esc_attr( $name ) . '" value=""' . $attributes . ' /></p>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="' . esc_attr( $id ) . '"><code>' . esc_html( $label ) . '</code></label>';
+		echo '<input type="' . esc_attr( $type ) . '" id="' . esc_attr( $id ) . '" name="mmgwc_' . esc_attr( $name ) . '" value=""' . $attributes . ' /></div>';
 	}
 
 	public static function handle_import(): void {

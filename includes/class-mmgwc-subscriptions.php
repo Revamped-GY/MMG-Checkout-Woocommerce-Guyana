@@ -569,6 +569,29 @@ public static function get_subscriptions( array $args = array() ): array {
 		);
 	}
 
+	/**
+	 * Number of subscriptions in each status.
+	 *
+	 * @return array<string,int>
+	 */
+	/**
+	 * Number of subscriptions in each status, optionally only those whose email contains $q.
+	 */
+	public static function status_counts( string $q = '' ): array {
+		global $wpdb;
+		$table = self::table_name();
+		if ( $q !== '' ) {
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT status, COUNT(*) AS total FROM {$table} WHERE email LIKE %s GROUP BY status", '%' . $wpdb->esc_like( $q ) . '%' ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fixed table name.
+		} else {
+			$rows = $wpdb->get_results( "SELECT status, COUNT(*) AS total FROM {$table} GROUP BY status", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fixed table name.
+		}
+		$counts = array();
+		foreach ( (array) $rows as $row ) {
+			$counts[ (string) $row['status'] ] = (int) $row['total'];
+		}
+		return $counts;
+	}
+
 	public static function get_subscription( int $id ): ?array {
 		global $wpdb;
 		$table = self::table_name();
