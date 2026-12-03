@@ -4,7 +4,7 @@ MMG Checkout for WooCommerce handles live payment data. Please treat any potenti
 
 ## Reporting a vulnerability
 
-If you find a security issue, do not open a public GitHub issue. Send the details privately to **support@revamped.gy** with the subject line `MMG Checkout security`.
+If you find a security issue, do not open a public GitHub issue. Use [Report a vulnerability](https://github.com/Revamped-GY/MMG-Checkout-Woocommerce-Guyana/security/advisories/new) on GitHub or email **support@revamped.gy** with the subject line `MMG Checkout security`.
 
 A useful report contains:
 
@@ -35,7 +35,7 @@ You will get an acknowledgement within five working days. If the issue is confir
 
 - Keep `MMGWC_LIVE_PRIVATE_KEY` and the other live credentials out of the database where possible by defining them as constants in `wp-config.php`. The Diagnostics page lists every supported constant.
 - Run WordPress and WooCommerce on the latest stable releases. Keep PHP on a supported branch.
-- Limit which roles can access the Importer, Logs, Features Manager and Role Manager pages. The plugin already restricts these to administrators by default.
+- Limit which roles can access the Importer, Logs, Features Manager and Role Manager pages. They are limited to administrators by default.
 - Review the access tokens, webhook secrets and API credentials any other plugin holds. Compromise of a different plugin can still expose payment data on the same site.
 
 ## What the plugin already does
@@ -56,6 +56,10 @@ The plugin serialises its own payment paths with a per-order lock and reloads th
 
 Site-specific integrations should use WooCommerce CRUD methods and should avoid changing an order while an MMG payment is being verified.
 
-## Disclosures
+## Supported versions
 
-There are no known public advisories for this plugin at the time of this file. Confirmed disclosures will be linked in this section once they are resolved and a fix is released.
+Only the latest release receives security fixes. WordPress offers it as a normal plugin update.
+
+## Published advisories
+
+There are no published advisories for this plugin.
