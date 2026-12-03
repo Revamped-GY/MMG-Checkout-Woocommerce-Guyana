@@ -20,6 +20,39 @@ final class MMGWC_Importer {
 			return;
 		}
 		add_action( 'admin_post_mmgwc_import_files', array( __CLASS__, 'handle_import' ) );
+		add_action( 'wp_ajax_mmgwc_import_package', array( __CLASS__, 'ajax_import_package' ) );
+	}
+
+	public static function user_can_import(): bool {
+		return MMGWC_Features::is_enabled( 'importer' ) && current_user_can( self::CAP );
+	}
+
+	/**
+	 * Import an MMG ZIP from the settings page without leaving it.
+	 */
+	public static function ajax_import_package(): void {
+		check_ajax_referer( 'mmgwc_import_files', 'mmgwc_nonce' );
+		if ( ! self::user_can_import() || ! current_user_can( MMGWC_Features::cap_for( 'settings' ) ) ) {
+			wp_send_json_error( array( 'message' => 'You do not have permission to import MMG files.' ), 403 );
+		}
+		$mode = isset( $_POST['mmgwc_mode'] ) && 'live' === sanitize_key( wp_unslash( $_POST['mmgwc_mode'] ) ) ? 'live' : 'sandbox';
+		if ( empty( $_FILES['mmgwc_zip']['tmp_name'] ) ) {
+			wp_send_json_error( array( 'message' => 'Choose the ZIP file you received from MMG. Files over ' . size_format( self::MAX_ZIP_BYTES ) . ' are not accepted.' ), 400 );
+		}
+		try {
+			$imported = self::import_files_for_mode( $mode );
+		} catch ( Exception $e ) {
+			MMGWC_Logger::error( 'MMG import failed: ' . $e->getMessage(), array( 'mode' => $mode ) );
+			wp_send_json_error( array( 'message' => substr( sanitize_text_field( $e->getMessage() ), 0, 240 ) ), 400 );
+		}
+		MMGWC_Logger::info( 'MMG credentials imported', array( 'mode' => $mode, 'user_id' => get_current_user_id() ) );
+		wp_send_json_success(
+			array(
+				'message' => ( $mode === 'live' ? 'Live' : 'Test' ) . ' account details imported.',
+				'fields'  => $imported['fields'],
+				'state'   => MMGWC_Settings_Page::state(),
+			)
+		);
 	}
 
 	public static function render_page(): void {
@@ -42,7 +75,6 @@ final class MMGWC_Importer {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Importer' );
 		}
-		echo '<h1>MMG Checkout Importer</h1>';
 		echo '<p>MMG packages can contain Merchant Checkout files and an optional Merchant Initiated Postman environment:</p>';
 		echo '<ul style="list-style: disc; margin-left: 20px;">';
 		echo '<li><code>setup.cfg</code> (contains Merchant Name, Merchant ID, Client ID, Secret Key)</li>';
@@ -139,7 +171,7 @@ final class MMGWC_Importer {
 		$set_active = isset( $_POST['mmgwc_set_active_mode'] );
 
 		try {
-			$result = self::import_files_for_mode( $mode );
+			$result = self::import_files_for_mode( $mode )['summary'];
 
 			if ( $set_active ) {
 				MMGWC_Settings::update_partial( array( 'mode' => $mode ) );
@@ -217,7 +249,10 @@ final class MMGWC_Importer {
 		return $buf;
 	}
 
-	private static function import_files_for_mode( string $mode ): string {
+	/**
+	 * @return array{summary: string, fields: string[]}
+	 */
+	private static function import_files_for_mode( string $mode ): array {
 		$cfg         = '';
 		$pub         = '';
 		$priv        = '';
@@ -260,7 +295,10 @@ final class MMGWC_Importer {
 			throw new Exception( 'Credentials could not be saved securely. Existing settings were kept.' );
 		}
 
-		return ( $mode === 'live' ? 'Live (Production): ' : 'Sandbox (UAT): ' ) . implode( '. ', $summary ) . '. Review the saved values under MMG Checkout → Settings.';
+		return array(
+			'summary' => ( $mode === 'live' ? 'Live (Production): ' : 'Sandbox (UAT): ' ) . implode( '. ', $summary ) . '. Review the saved values under MMG Checkout → Settings.',
+			'fields'  => array_keys( $changes ),
+		);
 	}
 
 	/**
@@ -528,10 +566,14 @@ final class MMGWC_Importer {
 	}
 
 	private static function parse_setup_cfg( string $cfg ): array {
-		$cfg = trim( (string) $cfg );
+		$cfg = trim( str_replace( array( "\r\n", "\r" ), "\n", $cfg ) );
 		if ( $cfg === '' ) {
 			return array();
 		}
+
+		// PHP reads ";" as a comment even inside an unquoted value, which would cut a
+		// secret short. A comment has a space before it.
+		$cfg = (string) preg_replace( '/^([ \t]*[^=;#\[\s][^=\r\n]*=[ \t]*)([^"\'\s][^"\s]*;[^"\s]*)[ \t]*$/m', '$1"$2"', $cfg );
 
 		// setup.cfg is INI-like. Prefer parse_ini_string with sections.
 		$data = @parse_ini_string( $cfg, true, INI_SCANNER_RAW );

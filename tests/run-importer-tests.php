@@ -137,6 +137,9 @@ $conflicting = (string) json_encode(
 		),
 	)
 );
+$windows = importer_call( 'parse_setup_cfg', array( "[DEFAULT]\r\nsecret_key = abc;def\r\nclient_id = 42\r\n" ) );
+importer_check( $windows === array( 'secret_key' => 'abc;def', 'client_id' => '42' ), 'A setup.cfg saved on Windows keeps a secret with a semicolon.' );
+
 importer_expect_exception(
 	static function () use ( $conflicting ): void {
 		importer_call( 'parse_postman_environment', array( $conflicting ) );

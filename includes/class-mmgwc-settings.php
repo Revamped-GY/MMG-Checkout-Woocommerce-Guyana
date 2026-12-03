@@ -14,6 +14,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  * encrypted at rest via MMGWC_Secure_Store. Callers always see plaintext.
  */
 final class MMGWC_Settings {
+	public const DEFAULT_CHECKOUT_URLS = array(
+		'live'    => 'https://mmgpg.mymmg.gy/mmg-pg/web/payments',
+		'sandbox' => 'https://mmgpg.mmgtest.net/mmg-pg/web/payments',
+	);
 	public const DEFAULT_SANDBOX_API_BASE = 'https://mwallet.mmgtest.net/olive/publisher/v1';
 	private const LEGACY_SANDBOX_API_BASE = 'https://mwallet.mmgtest.net/mwallet/v1';
 
@@ -123,9 +127,15 @@ final class MMGWC_Settings {
 			$api_credit_account_id = $api_wss_mid;
 		}
 
+		// An imported account has no saved address, so it uses MMG's standard one.
+		$checkout_url = trim( (string) self::get( $prefix . 'checkout_url', '' ) );
+		if ( $checkout_url === '' ) {
+			$checkout_url = self::DEFAULT_CHECKOUT_URLS[ $mode ];
+		}
+
 		return array(
 			'mode' => $mode,
-			'checkout_url' => trim( (string) self::get( $prefix . 'checkout_url', '' ) ),
+			'checkout_url' => $checkout_url,
 			'merchant_id' => trim( (string) self::get( $prefix . 'merchant_id', '' ) ),
 			'client_id' => trim( (string) self::get( $prefix . 'client_id', '' ) ),
 			'merchant_name' => trim( (string) self::get( $prefix . 'merchant_name', '' ) ),
@@ -250,7 +260,18 @@ final class MMGWC_Settings {
 				return self::DEFAULT_SANDBOX_API_BASE;
 			}
 		}
+		// WooCommerce stores "&" as "&amp;" in text fields. MMG needs the real name.
+		if ( in_array( $key, array( 'live_merchant_name', 'sandbox_merchant_name' ), true ) ) {
+			return str_replace( '&amp;', '&', $value );
+		}
 		return $value;
+	}
+
+	/**
+	 * Whether wp-config.php sets this value, which the settings page cannot change.
+	 */
+	public static function is_set_in_config( string $key ): bool {
+		return self::get_constant_override( $key ) !== null;
 	}
 
 	/**

@@ -40,7 +40,6 @@ final class MMGWC_Role_Manager {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Role Manager' );
 		}
-		echo '<h1>Role Manager</h1>';
 		echo '<p>Control which user roles can access each MMG Checkout feature in WP Admin. By default, only Administrators can see the MMG Checkout menu.</p>';
 		echo '<p><strong>Note:</strong> This controls access to MMG Checkout pages, not customer checkout.</p>';
 		echo '<p><em>For safety, Importer, Logs, Features Manager and Role Manager can only be granted by an Administrator.</em></p>';
@@ -96,7 +95,7 @@ final class MMGWC_Role_Manager {
 				$label = (string) ( $def['label'] ?? $slug );
 				$locked = ! empty( $def['locked'] );
 				$checked = $role->has_cap( $cap );
-				$disabled = $is_admin_role ? ' disabled' : '';
+				$disabled = $is_admin_role || ( MMGWC_Features::is_restricted_cap( $cap ) && ! current_user_can( 'manage_options' ) ) ? ' disabled' : '';
 				if ( $is_admin_role ) {
 					$checked = true;
 				}
@@ -106,7 +105,7 @@ final class MMGWC_Role_Manager {
 					echo '<input type="checkbox" checked disabled> ' . esc_html( $label );
 					echo '<input type="hidden" name="roles[' . esc_attr( $role_key ) . '][caps][' . esc_attr( $cap ) . ']" value="1">';
 				} else {
-					// Do not let users disable role manager unless they still have manage_options.
+					// Only an administrator changes restricted access. The save handler checks it too.
 					echo '<input type="checkbox" name="roles[' . esc_attr( $role_key ) . '][caps][' . esc_attr( $cap ) . ']" value="1" ' . checked( $checked, true, false ) . $disabled . '> ' . esc_html( $label );
 				}
 				echo '</label>';
@@ -163,9 +162,9 @@ final class MMGWC_Role_Manager {
 				$want = ! empty( $posted_caps[ $cap ] );
 
 				// Privilege-escalation guard: restricted caps require manage_options.
-				if ( $want && MMGWC_Features::is_restricted_cap( $cap ) && ! $can_grant_restricted ) {
-					// Silently drop the request; the checkbox stays unchecked after reload.
-					$want = false;
+				// Without it, existing access stays exactly as an administrator set it.
+				if ( MMGWC_Features::is_restricted_cap( $cap ) && ! $can_grant_restricted ) {
+					$want = $role->has_cap( $cap );
 				}
 
 				if ( $want ) {

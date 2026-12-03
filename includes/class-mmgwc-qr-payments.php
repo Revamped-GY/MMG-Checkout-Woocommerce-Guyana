@@ -135,15 +135,13 @@ final class MMGWC_QR_Payments {
 		$order_id = isset( $tpl['order_id'] ) ? absint( $tpl['order_id'] ) : 0;
 		$order = $order_id ? wc_get_order( $order_id ) : false;
 
-		if ( $order && $order->is_paid() ) {
-			if ( $one_time === 'yes' ) {
-				self::render_public_message( 'This invoice is already paid. Thank you.' );
-				return;
-			}
-			// A reusable link issues its next order only after the previous one is
-			// paid. Repeated requests reuse one active unpaid order.
-			$order = false;
+		if ( $order && $one_time === 'yes' && ( $order->is_paid() || $order->get_status() === 'refunded' ) ) {
+			self::render_public_message( 'This invoice is already paid. Thank you.' );
+			return;
 		}
+		// Repeated requests reuse one open order. A paid order on a reusable link,
+		// or a cancelled one, is replaced.
+		$order = self::reusable_order( $tpl );
 
 		if ( $expires_at && $now > $expires_at ) {
 			self::render_public_message( 'This payment link has expired. Please request a new one.' );
@@ -217,13 +215,6 @@ final class MMGWC_QR_Payments {
 		$token = self::create_template( $tpl, $ttl );
 
 		$link = self::public_link( $token );
-		if ( self::should_use_checkout_fallback() ) {
-			$order = self::maybe_create_checkout_order_for_token( $token, $tpl, $ttl );
-			if ( $order && is_object( $order ) && method_exists( $order, 'get_checkout_payment_url' ) ) {
-				$link = self::build_order_pay_url( (int) $order->get_id() );
-			}
-		}
-
 		$qr_img = self::qr_image_url( $link );
 
 		wp_send_json_success( array(
@@ -334,8 +325,7 @@ final class MMGWC_QR_Payments {
 			// Another request may have just published the winning order. Reuse it
 			// when visible instead of creating a competing order.
 			$fresh = self::get_template( $token );
-			$fresh_id = is_array( $fresh ) ? absint( $fresh['order_id'] ?? 0 ) : 0;
-			return $fresh_id > 0 && function_exists( 'wc_get_order' ) ? wc_get_order( $fresh_id ) : false;
+			return is_array( $fresh ) ? self::reusable_order( $fresh ) : false;
 		}
 
 		try {
@@ -344,12 +334,9 @@ final class MMGWC_QR_Payments {
 				$tpl = $fresh;
 			}
 
-			$existing_id = isset( $tpl['order_id'] ) ? absint( $tpl['order_id'] ) : 0;
-			if ( $existing_id && function_exists( 'wc_get_order' ) ) {
-				$existing = wc_get_order( $existing_id );
-				if ( $existing && ( ! $existing->is_paid() || (string) ( $tpl['one_time'] ?? 'yes' ) === 'yes' ) ) {
-					return $existing;
-				}
+			$existing = self::reusable_order( $tpl );
+			if ( $existing ) {
+				return $existing;
 			}
 
 			$order = self::create_order_from_template( $token, $tpl );
@@ -363,6 +350,26 @@ final class MMGWC_QR_Payments {
 		} finally {
 			MMGWC_Atomic_Option::release_lock( $lock_key, $owned_lock );
 		}
+	}
+
+	/**
+	 * The template's current order, unless the link needs a new one: after a
+	 * payment on a link that takes more than one, or after a cancelled payment.
+	 */
+	private static function reusable_order( array $tpl ) {
+		$order_id = absint( $tpl['order_id'] ?? 0 );
+		$order = $order_id > 0 && function_exists( 'wc_get_order' ) ? wc_get_order( $order_id ) : false;
+		if ( ! $order || in_array( (string) $order->get_status(), array( 'cancelled', 'trash' ), true ) ) {
+			return false;
+		}
+		$settled = $order->is_paid() || $order->get_status() === 'refunded';
+		// Anyone with the link can pay, so an unpaid order opened by one signed-in
+		// customer must not stay locked to that account.
+		if ( ! $settled && $order->get_customer_id() > 0 && $order->get_customer_id() !== get_current_user_id() ) {
+			$order->set_customer_id( 0 );
+			$order->save();
+		}
+		return $settled && (string) ( $tpl['one_time'] ?? 'yes' ) !== 'yes' ? false : $order;
 	}
 
 	private static function validate_template( array $tpl ) {
@@ -387,20 +394,11 @@ final class MMGWC_QR_Payments {
 		return true;
 	}
 
+	/**
+	 * The printed link holds the token and never an order, so it still works after
+	 * a cancelled payment.
+	 */
 	public static function public_link( string $token ): string {
-		if ( self::should_use_checkout_fallback() && function_exists( 'wc_get_order' ) ) {
-			$tpl = self::get_template( $token );
-			if ( is_array( $tpl ) ) {
-				$order_id = isset( $tpl['order_id'] ) ? absint( $tpl['order_id'] ) : 0;
-				if ( $order_id ) {
-					$order = wc_get_order( $order_id );
-					if ( $order ) {
-						return self::build_order_pay_url( $order_id );
-					}
-				}
-			}
-		}
-
 		$use_pretty = false;
 		if ( (string) get_option( 'permalink_structure' ) !== '' ) {
 			$use_pretty = (bool) apply_filters( 'mmgwc_qr_pretty_links', false );

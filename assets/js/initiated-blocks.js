@@ -77,7 +77,7 @@
 				'required': true,
 				'aria-describedby': 'mmgwc-initiated-phone-help',
 			} ),
-			createElement( 'p', { id: 'mmgwc-initiated-phone-help', className: 'mmgwc-initiated-privacy' }, 'Use the seven-digit number registered to MMG. The plugin stores only a masked ending.' )
+			createElement( 'p', { id: 'mmgwc-initiated-phone-help', className: 'mmgwc-initiated-privacy' }, 'Use the seven-digit number registered to MMG. Only a masked ending is kept with your order.' )
 		);
 	};
 

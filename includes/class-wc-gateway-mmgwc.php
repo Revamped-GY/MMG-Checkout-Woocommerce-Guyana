@@ -20,7 +20,7 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 	public function __construct() {
 		$this->id = 'mmg_checkout';
 		$this->method_title = 'MMG Checkout';
-		$this->method_description = 'Accept payments via MMG Merchant Checkout. Settings: WP Admin → MMG Checkout → Settings.';
+		$this->method_description = 'Accept MMG payments. Customers pay on the MMG page and return to your store.';
 		$this->has_fields = true;
 
 		$this->supports = array( 'products', 'pay_for_order' );
@@ -118,7 +118,7 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 						<span>2. Enter phone number and password</span>
 					</a>
 				</div>
-				<p class="mmgwc-guide-retry">If the MMG page stops after switching between Login and QR, return to checkout and start again. The plugin will create a fresh MMG session.</p>
+				<p class="mmgwc-guide-retry">If the MMG page stops after switching between Login and QR, return to checkout and start again. This opens a fresh MMG session.</p>
 			</details>
 			<?php
 		}
@@ -224,6 +224,21 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 	}
 
 	/**
+	 * Save one value through the plugin's own storage. WooCommerce's version would
+	 * load all stored credentials on every page of the site.
+	 */
+	public function update_option( $key, $value = '' ) {
+		if ( empty( $this->settings ) ) {
+			$this->init_settings();
+		}
+		$this->settings[ $key ] = $value;
+		if ( $key === 'enabled' ) {
+			$this->enabled = $value === 'yes' ? 'yes' : 'no';
+		}
+		return MMGWC_Settings::update_partial_checked( array( $key => $value ) );
+	}
+
+	/**
 	 * Keep large credential fields out of the autoloaded option set when the
 	 * installed WordPress version supports changing autoload safely.
 	 */
@@ -236,8 +251,6 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 	}
 
 	public function init_form_fields() {
-		$callback = esc_url( WC()->api_request_url( MMGWC_WC_API_ENDPOINT ) );
-
 		// Order status options for advanced mapping.
 		$wc_statuses = function_exists( 'wc_get_order_statuses' ) ? wc_get_order_statuses() : array();
 		$paid_statuses = function_exists( 'wc_get_is_paid_statuses' ) ? (array) wc_get_is_paid_statuses() : array( 'processing', 'completed' );
@@ -260,309 +273,227 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 			$status_options_unpaid = array( 'pending' => 'Pending payment', 'on-hold' => 'On hold', 'cancelled' => 'Cancelled', 'failed' => 'Failed' );
 		}
 
-		$this->form_fields = array(
-			'enabled' => array(
-				'title' => 'Enable/Disable',
-				'label' => 'Enable MMG Checkout',
-				'type' => 'checkbox',
-				'default' => 'no',
-			),
-			'title' => array(
-				'title' => 'Title',
-				'type' => 'text',
-				'description' => 'This controls the payment method title customers see during checkout.',
-				'default' => 'MMG',
-				'desc_tip' => true,
-			),
-			'description' => array(
-				'title' => 'Description',
-				'type' => 'textarea',
-				'description' => 'This controls the payment method description customers see during checkout.',
-				'default' => 'You will be redirected to MMG. On the MMG page, Username means your MMG phone number.',
-			),
-			'checkout_guide_enabled' => array(
-				'title' => 'Checkout walkthrough',
-				'label' => 'Show the short MMG Login and QR guide at checkout',
-				'type' => 'checkbox',
-				'default' => 'yes',
-				'description' => 'Shows compact instructions and clickable image previews only while MMG is selected.',
-			),
-			'mode' => array(
-				'title' => 'Mode',
-				'type' => 'select',
-				'description' => 'Choose Sandbox for testing, then switch to Live when ready.',
-				'default' => 'sandbox',
-				'options' => array(
-					'sandbox' => 'Sandbox',
-					'live' => 'Live',
+		$this->form_fields = array_merge(
+			array(
+				'enabled' => array(
+					'title' => 'Accept MMG payments',
+					'label' => 'Accept MMG payments',
+					'type' => 'checkbox',
+					'default' => 'no',
+					'description' => 'Shows MMG as a payment method at checkout.',
+				),
+				'mode' => array(
+					'title' => 'Payment mode',
+					'type' => 'select',
+					'default' => 'sandbox',
+					'options' => array(
+						'live' => 'Live',
+						'sandbox' => 'Test (Sandbox)',
+					),
+				),
+				'title' => array(
+					'title' => 'Name at checkout',
+					'type' => 'text',
+					'default' => 'MMG',
+					'description' => 'The payment method name customers choose.',
+				),
+				'description' => array(
+					'title' => 'Text under the name',
+					'type' => 'textarea',
+					'default' => 'You will be redirected to MMG. On the MMG page, Username means your MMG phone number.',
+					'description' => 'Shown when the customer selects MMG.',
+				),
+				'checkout_guide_enabled' => array(
+					'title' => 'How to pay guide',
+					'label' => 'How to pay guide',
+					'type' => 'checkbox',
+					'default' => 'yes',
+					'description' => 'Adds a short guide to the MMG login page, with pictures. It opens only when the customer selects it.',
 				),
 			),
-			'debug' => array(
-				'title' => 'Debug log',
-				'label' => 'Enable logging (WooCommerce → Status → Logs)',
-				'type' => 'checkbox',
-				'default' => 'no',
-			),
-
-			'callback_info' => array(
-				'title' => 'Callback URL',
-				'type' => 'title',
-				'description' => 'Copy the MMG Response/Callback URL from <strong>MMG Checkout → Diagnostics</strong> and include it when you request your MMG credential package (UAT or Live) from MMG Merchant Services. MMG will return an encrypted <code>token</code> to this URL: <code>' . esc_html( $callback ) . '</code>',
-			),
-
-			'sandbox_section' => array(
-				'title' => 'Sandbox credentials',
-				'type' => 'title',
-				'description' => 'Use these settings while Mode is Sandbox.',
-			),
-			'sandbox_checkout_url' => array(
-				'title' => 'Sandbox Checkout URL',
-				'type' => 'text',
-				'default' => 'https://mmgpg.mmgtest.net/mmg-pg/web/payments',
-				'description' => 'Base URL for the sandbox checkout page.',
-			),
-			'sandbox_merchant_id' => array(
-				'title' => 'Sandbox Merchant ID',
-				'type' => 'text',
-			),
-			'sandbox_client_id' => array(
-				'title' => 'Sandbox Client ID',
-				'type' => 'text',
-			),
-			'sandbox_merchant_name' => array(
-				'title' => 'Sandbox Merchant Name',
-				'type' => 'text',
-			),
-			'sandbox_secret_key' => array(
-				'title' => 'Sandbox Secret Key',
-				'type' => 'password',
-			),
-			'sandbox_public_key' => array(
-				'title' => 'Sandbox Public Key (PEM)',
-				'type' => 'textarea',
-				'css' => 'min-height:140px;',
-				'description' => 'The MMG public key in PEM format (used to encrypt the payment request token).',
-			),
-			'sandbox_private_key' => array(
-				'title' => 'Sandbox Private Key (PEM)',
-				'type' => 'textarea',
-				'css' => 'min-height:140px;',
-				'description' => 'The private key in PEM format (used to decrypt MMG response token). Keep this safe.',
-			),
-
-			'live_section' => array(
-				'title' => 'Live credentials',
-				'type' => 'title',
-				'description' => 'Use these settings while Mode is Live.',
-			),
-			'live_checkout_url' => array(
-				'title' => 'Live Checkout URL',
-				'type' => 'text',
-				'default' => 'https://mmgpg.mymmg.gy/mmg-pg/web/payments',
-				'description' => 'Base URL for the live checkout page.',
-			),
-			'live_merchant_id' => array(
-				'title' => 'Live Merchant ID',
-				'type' => 'text',
-			),
-			'live_client_id' => array(
-				'title' => 'Live Client ID',
-				'type' => 'text',
-			),
-			'live_merchant_name' => array(
-				'title' => 'Live Merchant Name',
-				'type' => 'text',
-			),
-			'live_secret_key' => array(
-				'title' => 'Live Secret Key',
-				'type' => 'password',
-			),
-			'live_public_key' => array(
-				'title' => 'Live Public Key (PEM)',
-				'type' => 'textarea',
-				'css' => 'min-height:140px;',
-			),
-			'live_private_key' => array(
-				'title' => 'Live Private Key (PEM)',
-				'type' => 'textarea',
-				'css' => 'min-height:140px;',
-			),
-
-			'sandbox_api_section' => array(
-				'title' => 'Optional Sandbox Merchant Initiated API',
-				'type' => 'title',
-				'description' => 'Used for approval requests and optional Transaction Lookup. These fields do not control the standard hosted checkout. Use your merchant values with the UAT endpoint documented by MMG. Values shown as examples on the developer page are not credentials for every merchant.',
-			),
-			'sandbox_api_key' => array(
-				'title' => 'x-api-key',
-				'type' => 'password',
-			),
-			'sandbox_api_wss_mid' => array(
-				'title' => 'x-wss-mid (Merchant MSISDN)',
-				'type' => 'text',
-			),
-			'sandbox_api_password' => array(
-				'title' => 'PASSWORD (API login)',
-				'type' => 'password',
-				'description' => 'Used to obtain the short-lived API access token for approval requests.',
-			),
-			'sandbox_api_wss_msecret' => array(
-				'title' => 'x-wss-msecret',
-				'type' => 'password',
-			),
-			'sandbox_api_wss_mkey' => array(
-				'title' => 'x-wss-mkey',
-				'type' => 'password',
-			),
-			'sandbox_api_mwallet_base_url' => array(
-				'title' => 'BASE_URL_MWALLET',
-				'type' => 'text',
-				'default' => MMGWC_Settings::DEFAULT_SANDBOX_API_BASE,
-			),
-			'sandbox_api_credit_account_id' => array(
-				'title' => 'creditParty.accountid override',
-				'type' => 'text',
-				'description' => 'Optional. Leave blank to use <code>x-wss-mid</code>, which is the value used by MMG\'s supplied collection.',
-			),
-
-			'live_api_section' => array(
-				'title' => 'Optional Live Merchant Initiated API',
-				'type' => 'title',
-				'description' => 'Used for approval requests and optional Transaction Lookup. These fields do not control the standard hosted checkout. Enter the Live API values configured for this merchant. The public developer page currently lists the UAT endpoint only.',
-			),
-			'live_api_key' => array(
-				'title' => 'Live x-api-key',
-				'type' => 'password',
-			),
-			'live_api_wss_mid' => array(
-				'title' => 'Live x-wss-mid (Merchant MSISDN)',
-				'type' => 'text',
-			),
-			'live_api_password' => array(
-				'title' => 'Live PASSWORD (API login)',
-				'type' => 'password',
-			),
-			'live_api_wss_msecret' => array(
-				'title' => 'Live x-wss-msecret',
-				'type' => 'password',
-			),
-			'live_api_wss_mkey' => array(
-				'title' => 'Live x-wss-mkey',
-				'type' => 'password',
-			),
-			'live_api_mwallet_base_url' => array(
-				'title' => 'Live BASE_URL_MWALLET',
-				'type' => 'text',
-				'default' => '',
-			),
-			'live_api_credit_account_id' => array(
-				'title' => 'Live creditParty.accountid override',
-				'type' => 'text',
-				'description' => 'Optional. Leave blank to use <code>x-wss-mid</code>, which is the value used by MMG\'s supplied collection.',
-			),
-
-			'initiated_section' => array(
-				'title' => 'Optional: approve in the MMG app',
-				'type' => 'title',
-				'description' => 'Creates a separate checkout method with MMG\'s documented Merchant Initiated API. Complete the shared API fields and merchant credit account ID for the active mode before enabling it.',
-			),
-			'initiated_enabled' => array(
-				'title' => 'Enable approval requests',
-				'label' => 'Offer Approve in the MMG app at checkout',
-				'type' => 'checkbox',
-				'default' => 'no',
-			),
-			'initiated_title' => array(
-				'title' => 'Approval method title',
-				'type' => 'text',
-				'default' => 'Approve in the MMG app',
-			),
-			'initiated_description' => array(
-				'title' => 'Approval method description',
-				'type' => 'textarea',
-				'default' => 'Enter the phone number registered to your MMG account. Open the MMG app and approve the payment request before it expires.',
-			),
-
-			'currency_section' => array(
-				'title' => 'Currency conversion',
-				'type' => 'title',
-				'description' => 'MMG settles in <strong>GYD</strong>. If your store uses another currency, enable automatic conversion to GYD. The converted value is rounded to the nearest 100 GYD to keep the amount neat.',
-			),
-			'currency_conversion' => array(
-				'title' => 'Enable conversion to GYD',
-				'label' => 'Auto convert non-GYD orders to GYD for MMG checkout',
-				'type' => 'checkbox',
-				'default' => 'no',
-				'description' => 'When enabled, the plugin will fetch the latest exchange rate and charge the converted amount in GYD via MMG. The original order total stays in your store currency for reporting.',
-			),
-			'fx_cache_hours' => array(
-				'title' => 'Rate cache',
-				'type' => 'select',
-				'default' => '12',
-				'description' => 'How often the exchange rate should be refreshed automatically. You can also refresh manually on the Diagnostics page.',
-				'desc_tip' => true,
-				'options' => array(
-					'1' => '1 hour',
-					'6' => '6 hours',
-					'12' => '12 hours',
-					'24' => '24 hours',
+			self::account_fields( 'live' ),
+			self::account_fields( 'sandbox' ),
+			array(
+				'initiated_enabled' => array(
+					'title' => 'Offer app approval',
+					'label' => 'Offer app approval',
+					'type' => 'checkbox',
+					'default' => 'no',
+					'description' => 'Adds a second MMG option. The customer enters a phone number and approves the payment in the MMG app.',
+				),
+				'initiated_title' => array(
+					'title' => 'Name at checkout',
+					'type' => 'text',
+					'default' => 'Approve in the MMG app',
+				),
+				'initiated_description' => array(
+					'title' => 'Text under the name',
+					'type' => 'textarea',
+					'default' => 'Enter the phone number registered to your MMG account. Open the MMG app and approve the payment request before it expires.',
 				),
 			),
-
-			'advanced_section' => array(
-				'title' => 'Advanced',
-				'type' => 'title',
-				'description' => 'Advanced options for order status mapping, log retention and support tooling.',
-			),
-			'status_success_virtual' => array(
-				'title' => 'Success status (virtual orders)',
-				'type' => 'select',
-				'default' => '',
-				'description' => 'Choose the order status to use after successful payment when the order does not need processing (for example virtual or downloadable products). Leave as WooCommerce default to keep the standard behaviour.',
-				'desc_tip' => true,
-				'options' => $status_options_paid,
-			),
-			'status_success_physical' => array(
-				'title' => 'Success status (physical orders)',
-				'type' => 'select',
-				'default' => '',
-				'description' => 'Choose the order status to use after successful payment when the order needs processing (for example physical products). Leave as WooCommerce default to keep the standard behaviour.',
-				'desc_tip' => true,
-				'options' => $status_options_paid,
-			),
-			'status_cancelled' => array(
-				'title' => 'Status when cancelled',
-				'type' => 'select',
-				'default' => 'cancelled',
-				'options' => $status_options_unpaid,
-			),
-			'status_failed' => array(
-				'title' => 'Status when failed',
-				'type' => 'select',
-				'default' => 'failed',
-				'options' => $status_options_unpaid,
-			),
-			'status_timeout' => array(
-				'title' => 'Status when timed out',
-				'type' => 'select',
-				'default' => 'failed',
-				'options' => $status_options_unpaid,
-			),
-			'log_retention_days' => array(
-				'title' => 'Log retention (days)',
-				'type' => 'select',
-				'default' => '14',
-				'description' => 'If Debug is enabled, MMG logs will be automatically rotated to keep this many days. If Debug is disabled, logs are kept for 2 days.',
-				'desc_tip' => true,
-				'options' => array(
-					'7' => '7 days',
-					'14' => '14 days',
-					'30' => '30 days',
+			self::api_fields( 'live' ),
+			self::api_fields( 'sandbox' ),
+			array(
+				'currency_conversion' => array(
+					'title' => 'Convert to Guyana dollars',
+					'label' => 'Convert to Guyana dollars',
+					'type' => 'checkbox',
+					'default' => 'no',
+					'description' => 'Charges the order in GYD at the current exchange rate, rounded to the nearest 100 GYD. The order keeps its original total in your reports.',
 				),
-			),
+				'fx_cache_hours' => array(
+					'title' => 'Update the exchange rate every',
+					'type' => 'select',
+					'default' => '12',
+					'options' => array(
+						'1' => '1 hour',
+						'6' => '6 hours',
+						'12' => '12 hours',
+						'24' => '24 hours',
+					),
+				),
+				'status_success_physical' => array(
+					'title' => 'Paid, with items to ship',
+					'type' => 'select',
+					'default' => '',
+					'options' => $status_options_paid,
+				),
+				'status_success_virtual' => array(
+					'title' => 'Paid, virtual or downloadable only',
+					'type' => 'select',
+					'default' => '',
+					'options' => $status_options_paid,
+				),
+				'status_cancelled' => array(
+					'title' => 'Customer cancelled',
+					'type' => 'select',
+					'default' => 'cancelled',
+					'options' => $status_options_unpaid,
+				),
+				'status_failed' => array(
+					'title' => 'Payment failed',
+					'type' => 'select',
+					'default' => 'failed',
+					'options' => $status_options_unpaid,
+				),
+				'status_timeout' => array(
+					'title' => 'Payment timed out',
+					'type' => 'select',
+					'default' => 'failed',
+					'options' => $status_options_unpaid,
+				),
+				'debug' => array(
+					'title' => 'Detailed logs',
+					'label' => 'Detailed logs',
+					'type' => 'checkbox',
+					'default' => 'no',
+					'description' => 'Turn this on while solving a problem. Keys and passwords are removed from the log.',
+				),
+				'log_retention_days' => array(
+					'title' => 'Keep logs for',
+					'type' => 'select',
+					'default' => '14',
+					'description' => 'Older MMG log files are deleted.',
+					'options' => array(
+						'7' => '7 days',
+						'14' => '14 days',
+						'30' => '30 days',
+					),
+				),
+			)
 		);
 
 		$this->mark_protected_form_fields();
+	}
+
+	/**
+	 * Merchant Checkout details for one mode, as listed in MMG's setup.cfg.
+	 */
+	private static function account_fields( string $mode ): array {
+		$live = $mode === 'live';
+		return array(
+			$mode . '_section' => array(
+				'title' => $live ? 'Live account' : 'Test (Sandbox) account',
+				'type' => 'title',
+			),
+			$mode . '_merchant_name' => array(
+				'title' => 'Merchant name',
+				'type' => 'text',
+			),
+			$mode . '_merchant_id' => array(
+				'title' => 'Merchant ID',
+				'type' => 'text',
+			),
+			$mode . '_client_id' => array(
+				'title' => 'Client ID',
+				'type' => 'text',
+			),
+			$mode . '_secret_key' => array(
+				'title' => 'Secret key',
+				'type' => 'password',
+			),
+			$mode . '_public_key' => array(
+				'title' => 'Public key',
+				'type' => 'textarea',
+				'description' => 'Paste the whole file, including the BEGIN and END lines.',
+			),
+			$mode . '_private_key' => array(
+				'title' => 'Private key',
+				'type' => 'textarea',
+				'description' => 'Paste the whole file, including the BEGIN and END lines.',
+			),
+			$mode . '_checkout_url' => array(
+				'title' => 'MMG checkout address',
+				'type' => 'text',
+				'default' => MMGWC_Settings::DEFAULT_CHECKOUT_URLS[ $mode ],
+				'description' => 'Change this only if MMG gives you a different address.',
+			),
+		);
+	}
+
+	/**
+	 * Optional Merchant Initiated API details for one mode, in the order of
+	 * MMG's Postman environment.
+	 */
+	private static function api_fields( string $mode ): array {
+		$live = $mode === 'live';
+		return array(
+			$mode . '_api_section' => array(
+				'title' => $live ? 'Live Merchant Initiated API' : 'Test (Sandbox) Merchant Initiated API',
+				'type' => 'title',
+			),
+			$mode . '_api_key' => array(
+				'title' => 'API key (x-api-key)',
+				'type' => 'password',
+			),
+			$mode . '_api_wss_mid' => array(
+				'title' => 'Merchant phone number (x-wss-mid)',
+				'type' => 'text',
+			),
+			$mode . '_api_password' => array(
+				'title' => 'API password (PASSWORD)',
+				'type' => 'password',
+			),
+			$mode . '_api_wss_msecret' => array(
+				'title' => 'Merchant secret (x-wss-msecret)',
+				'type' => 'password',
+			),
+			$mode . '_api_wss_mkey' => array(
+				'title' => 'Merchant key (x-wss-mkey)',
+				'type' => 'password',
+			),
+			$mode . '_api_mwallet_base_url' => array(
+				'title' => 'API address (BASE_URL_MWALLET)',
+				'type' => 'text',
+				'default' => $live ? '' : MMGWC_Settings::DEFAULT_SANDBOX_API_BASE,
+			),
+			$mode . '_api_credit_account_id' => array(
+				'title' => 'Account to credit (creditParty.accountid)',
+				'type' => 'text',
+				'description' => 'Leave blank to use the merchant phone number.',
+			),
+		);
 	}
 
 	/**
@@ -591,6 +522,7 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 			$description = isset( $this->form_fields[ $key ]['description'] )
 				? trim( (string) $this->form_fields[ $key ]['description'] )
 				: '';
+			$this->form_fields[ $key ]['help'] = $description;
 			$this->form_fields[ $key ]['description'] = $description === '' ? $status : $description . ' ' . $status;
 			$this->form_fields[ $key ]['placeholder'] = $state === 'unreadable'
 				? 'Re-enter the original credential'
@@ -669,6 +601,12 @@ private function maybe_migrate_checkout_urls(): void {
 				'result'   => 'success',
 				'redirect' => $this->get_return_url( $order ),
 			);
+		}
+
+		$closed = MMGWC_Payment_Context::closed_link_message( $order );
+		if ( $closed !== '' ) {
+			wc_add_notice( $closed, 'error' );
+			return array( 'result' => 'failure' );
 		}
 
 		try {
@@ -1031,8 +969,72 @@ private function maybe_migrate_checkout_urls(): void {
 	public static function init_background_callbacks(): void {
 		add_action( self::HOSTED_CALLBACK_HOOK, array( __CLASS__, 'process_queued_callback' ), 10, 1 );
 		if ( (string) get_option( self::HOSTED_CALLBACK_QUEUE_MARKER, 'no' ) === 'yes' ) {
-			add_action( 'init', array( __CLASS__, 'recover_queued_callbacks' ), 1 );
+			add_action( 'init', array( __CLASS__, 'recover_in_background' ), 1 );
 		}
+	}
+
+	/**
+	 * Scheduled jobs normally do this work. Recovery only replaces lost ones, so
+	 * shoppers' page views do not pay for it.
+	 */
+	public static function recover_in_background(): void {
+		if ( MMGWC_Payment_Context::should_recover( 'callbacks' ) ) {
+			self::recover_queued_callbacks();
+		}
+	}
+
+	/**
+	 * Remove old checkout session records. MMG cannot return to a checkout this
+	 * old, and a busy store would otherwise collect them for ever.
+	 */
+	public static function delete_old_checkout_sessions(): void {
+		$offset = 0;
+		for ( $page = 0; $page < 20; $page++ ) {
+			$keys = MMGWC_Atomic_Option::keys_with_prefix( self::HOSTED_SESSION_PREFIX, 100, $offset );
+			if ( empty( $keys ) ) {
+				return;
+			}
+			foreach ( $keys as $key ) {
+				$value = MMGWC_Atomic_Option::reserved_value( $key );
+				$session = is_string( $value ) ? json_decode( $value, true ) : null;
+				$age = is_array( $session ) ? time() - (int) ( $session['created_at'] ?? time() ) : 0;
+				if ( $age < 90 * DAY_IN_SECONDS ) {
+					// Records are in creation order, so the rest are newer.
+					return;
+				}
+				$order = wc_get_order( (int) ( $session['order_id'] ?? 0 ) );
+				if ( $age < 180 * DAY_IN_SECONDS && $order instanceof WC_Order && $order->needs_payment() ) {
+					$offset++;
+					continue;
+				}
+				MMGWC_Atomic_Option::delete_if_owned( $key, $value );
+			}
+		}
+	}
+
+	/**
+	 * Add an order note unless the same note is already the last one of its kind.
+	 * Reloading MMG's return address must not fill the order with copies.
+	 */
+	private static function add_note_once( WC_Order $order, string $note ): void {
+		$fingerprint = md5( $note );
+		if ( (string) $order->get_meta( '_mmgwc_last_callback_note' ) === $fingerprint ) {
+			return;
+		}
+		$order->update_meta_data( '_mmgwc_last_callback_note', $fingerprint );
+		$order->save();
+		$order->add_order_note( $note );
+	}
+
+	/**
+	 * Where a customer can try again after a payment that did not complete.
+	 */
+	private function retry_url( WC_Order $order ): string {
+		if ( $order->needs_payment() ) {
+			return $order->get_checkout_payment_url();
+		}
+		$cart = function_exists( 'WC' ) && isset( WC()->cart ) ? WC()->cart : null;
+		return is_object( $cart ) && ! $cart->is_empty() ? wc_get_checkout_url() : $this->get_return_url( $order );
 	}
 
 	public static function recover_queued_callbacks(): void {
@@ -1429,27 +1431,45 @@ private function maybe_migrate_checkout_urls(): void {
 					$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'failed:callback_correlation' );
 					$order->save();
 				}
-				$order->add_order_note( 'MMG callback was rejected because its order correlation or credential mode did not match.' );
+				self::add_note_once( $order, 'MMG callback was rejected because its order correlation or credential mode did not match.' );
 				$this->add_customer_notice( 'The MMG response could not be verified. Please contact the store before trying again.', 'error' );
 				return $order->is_paid() || in_array( (string) $order->get_status(), array( 'refunded', 'trash' ), true )
 					? $this->get_return_url( $order )
-					: $order->get_checkout_payment_url( true );
+					: $order->get_checkout_payment_url();
 			}
 			$current_merchant_transaction_id = trim( (string) $order->get_meta( MMGWC_META_MERCHANT_TXN_ID ) );
 			$is_current_session = $current_merchant_transaction_id !== '' && hash_equals( $current_merchant_transaction_id, $response_merchant_transaction_id );
 			// A late failure, timeout or cancellation must never downgrade an order
 			// that another verified callback or trusted workflow already paid.
-			if ( ( $order->is_paid() || in_array( (string) $order->get_status(), array( 'refunded', 'trash', 'cancelled', 'failed' ), true ) ) && $type !== 'success' ) {
-				if ( $type !== 'success' ) {
-					$order->add_order_note( 'A late MMG ' . sanitize_key( $type ) . ' callback was ignored because the order was already paid or closed.' );
-				}
+			if ( ( $order->is_paid() || in_array( (string) $order->get_status(), array( 'refunded', 'trash', 'cancelled' ), true ) ) && $type !== 'success' ) {
+				self::add_note_once( $order, 'A late MMG ' . sanitize_key( $type ) . ' callback was ignored because the order was already paid or closed.' );
 				return $this->get_return_url( $order );
 			}
 
 			if ( ! $is_current_session && $type !== 'success' ) {
-				$order->add_order_note( 'A non-success callback from an earlier MMG checkout session was recorded without changing the current payment session.' );
+				self::add_note_once( $order, 'A non-success callback from an earlier MMG checkout session was recorded without changing the current payment session.' );
 				$this->add_customer_notice( 'That MMG attempt did not complete. Return to checkout to use the latest payment session.', 'notice' );
-				return $order->get_checkout_payment_url( true );
+				return $order->get_checkout_payment_url();
+			}
+
+			// The customer reloaded the return page of a payment that is already recorded.
+			$processed_transaction_id = trim( (string) $order->get_meta( MMGWC_META_PROCESSED_TXN_ID ) );
+			if ( $type === 'success' && $txn_id !== '' && hash_equals( $processed_transaction_id, $txn_id ) && ( $order->is_paid() || $order->get_status() === 'refunded' ) ) {
+				return $this->get_return_url( $order );
+			}
+
+			// The same for a payment that is already waiting for the store's review.
+			if ( $type === 'success' && $txn_id !== '' && hash_equals( trim( (string) $order->get_meta( MMGWC_META_REVIEW_TXN_ID ) ), $txn_id ) ) {
+				$this->add_customer_notice( 'The store is reviewing this MMG payment. Please do not pay again.', 'notice' );
+				return $this->get_return_url( $order );
+			}
+
+			if ( $type === 'success' && MMGWC_Payment_Context::is_test_payment_on_live_store( $order, $order_mode ) ) {
+				$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'review:sandbox_on_live' );
+				$order->save();
+				self::add_note_once( $order, 'An MMG test payment completed after the store switched to Live. No real money was received, so the order was not marked as paid.' );
+				$this->add_customer_notice( 'That was a test payment, so the order is not paid. Please pay again.', 'notice' );
+				return $this->retry_url( $order );
 			}
 
 			$order->update_meta_data( MMGWC_META_RESULT_CODE, is_scalar( $result_code ) ? (string) $result_code : '' );
@@ -1527,7 +1547,7 @@ private function maybe_migrate_checkout_urls(): void {
 					$order->update_meta_data( MMGWC_META_REVIEW_TXN_ID, $review_transaction_id );
 					$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'verified:order_already_paid_review' );
 					$order->save();
-					$order->add_order_note( 'MMG reported an additional settled checkout transaction after the order was already paid or closed. Transaction ID: ' . $review_transaction_id . '. Review the merchant records for a possible duplicate payment.' );
+					self::add_note_once( $order, 'MMG reported an additional settled checkout transaction after the order was already paid or closed. Transaction ID: ' . $review_transaction_id . '. Review the merchant records for a possible duplicate payment.' );
 					$this->add_customer_notice( 'This order was already paid or closed and MMG reported another payment. The store will review it. Please do not pay again.', 'notice' );
 					return $this->get_return_url( $order );
 				}
@@ -1606,7 +1626,7 @@ private function maybe_migrate_checkout_urls(): void {
 				$failure_code = isset( $verification['code'] ) ? sanitize_key( (string) $verification['code'] ) : 'verification_failed';
 				$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'failed:' . $failure_code );
 				$order->save();
-				$order->add_order_note( 'MMG callback reported success but payment verification failed: ' . $failure_code . '. The order was not marked as paid.' );
+				self::add_note_once( $order, 'MMG callback reported success but payment verification failed: ' . $failure_code . '. The order was not marked as paid.' );
 				MMGWC_Logger::error( 'MMG payment verification failed', array( 'order_id' => $order_id, 'reason' => $failure_code ) );
 				$this->add_customer_notice( 'Your MMG payment is awaiting verification. Please do not pay again. The store will review the transaction.', 'notice' );
 				return $this->get_return_url( $order );
@@ -1617,26 +1637,26 @@ private function maybe_migrate_checkout_urls(): void {
 			}
 			$details = $rm_text !== '' ? $rm_text : $label;
 			if ( $type === 'cancelled' ) {
-				$cancel_status = self::safe_unpaid_status( MMGWC_Settings::get( 'status_cancelled', 'cancelled' ), 'cancelled' );
+				$cancel_status = MMGWC_Payment_Context::unpaid_status( $order, 'status_cancelled', 'cancelled' );
 				$order->update_status( $cancel_status, 'MMG payment cancelled: ' . $details );
 				$this->clear_checkout_session_meta( $order );
 				$this->add_customer_notice( 'Payment cancelled. You can try again.', 'notice' );
-				return $order->get_checkout_payment_url( true );
+				return $this->retry_url( $order );
 			}
 
 			if ( $type === 'timeout' ) {
-				$timeout_status = self::safe_unpaid_status( MMGWC_Settings::get( 'status_timeout', 'failed' ), 'failed' );
+				$timeout_status = MMGWC_Payment_Context::unpaid_status( $order, 'status_timeout', 'failed' );
 				$order->update_status( $timeout_status, 'MMG payment timed out: ' . $details );
 				$this->clear_checkout_session_meta( $order );
 				$this->add_customer_notice( 'Payment timed out. Please try again.', 'error' );
-				return $order->get_checkout_payment_url( true );
+				return $this->retry_url( $order );
 			}
 
-			$failed_status = self::safe_unpaid_status( MMGWC_Settings::get( 'status_failed', 'failed' ), 'failed' );
+			$failed_status = MMGWC_Payment_Context::unpaid_status( $order, 'status_failed', 'failed' );
 			$order->update_status( $failed_status, sprintf( 'MMG payment not completed. Code: %s. Message: %s', $rc, $rm_text ) );
 			$this->clear_checkout_session_meta( $order );
 			$this->add_customer_notice( 'Payment failed. Please try again.', 'error' );
-			return $order->get_checkout_payment_url( true );
+			return $this->retry_url( $order );
 		} finally {
 			MMGWC_Payment_Verifier::release_order_lock( $order_id );
 		}
@@ -1674,9 +1694,6 @@ private function maybe_migrate_checkout_urls(): void {
 		return $status;
 	}
 
-	private static function safe_unpaid_status( $status, string $fallback ): string {
-		return MMGWC_Payment_Context::safe_unpaid_status( $status, $fallback );
-	}
 
 	public function process_refund( $order_id, $amount = null, $reason = '' ) {
 		return new WP_Error( 'mmgwc_refunds_not_supported', 'Refunds must be processed in MMG.' );
@@ -1720,14 +1737,13 @@ private function maybe_migrate_checkout_urls(): void {
 		if ( ! $order instanceof WC_Order ) {
 			return;
 		}
+		// The checkout session ID stays private. It ties MMG's answer to this order.
 		$txn_id = $order->get_meta( MMGWC_META_TXN_ID );
-		if ( ! $txn_id ) {
+		if ( ! $txn_id || ! $order->is_paid() ) {
 			return;
 		}
-		$merchant_txn = $order->get_meta( MMGWC_META_MERCHANT_TXN_ID );
 		echo '<section class="woocommerce-mmg-details"><h2>MMG Payment</h2>';
-		echo '<p>Merchant Transaction ID: ' . esc_html( (string) $merchant_txn ) . '<br>';
-		echo 'Transaction ID: ' . esc_html( (string) $txn_id ) . '</p>';
+		echo '<p>Transaction ID: ' . esc_html( (string) $txn_id ) . '</p>';
 
 		$orig_cur = (string) $order->get_meta( MMGWC_META_ORIGINAL_CURRENCY );
 		if ( $orig_cur !== '' && strtoupper( $orig_cur ) !== 'GYD' ) {

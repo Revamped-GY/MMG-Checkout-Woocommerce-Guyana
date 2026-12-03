@@ -33,6 +33,9 @@ final class WC_Order {
 	public function get_meta( string $key ) { return $this->meta[ $key ] ?? ''; }
 	public function get_payment_method(): string { return $this->payment_method; }
 	public function get_id(): int { return $this->id; }
+	public function get_status(): string { return (string) ( $this->get_meta( 'status' ) ?: 'pending' ); }
+	public function get_created_via(): string { return (string) $this->get_meta( 'created_via' ); }
+	public function is_paid(): bool { return (string) $this->get_meta( 'paid' ) === 'yes'; }
 }
 
 final class MMGWC_Settings {
@@ -40,6 +43,7 @@ final class MMGWC_Settings {
 		global $currency_conversion;
 		return $key === 'currency_conversion' ? $currency_conversion : $default;
 	}
+	public static function get_mode(): string { return $GLOBALS['store_mode'] ?? 'sandbox'; }
 }
 
 function is_checkout_pay_page(): bool {
@@ -88,6 +92,26 @@ context_check( MMGWC_Payment_Context::safe_unpaid_status( 'wc-refunded', 'cancel
 context_check( MMGWC_Payment_Context::safe_unpaid_status( 'wc-trash', 'failed' ) === 'failed', 'Trash cannot be used for a failed payment.' );
 context_check( MMGWC_Payment_Context::safe_unpaid_status( 'auto-draft', 'cancelled' ) === 'cancelled', 'Internal draft states cannot be used for an unpaid payment result.' );
 context_check( MMGWC_Payment_Context::safe_unpaid_status( 'wc-custom-review', 'failed' ) === 'custom-review', 'A custom unpaid status is normalised before WooCommerce receives it.' );
+
+$shop = (object) array( 'cart' => new class() {
+	public $empty = false;
+	public function is_empty(): bool { return $this->empty; }
+} );
+function WC() { global $shop; return $shop; }
+foreach ( array( 'checkout' => 'cancelled', 'store-api' => 'cancelled', 'admin' => 'failed', '' => 'failed' ) as $source => $status ) {
+	context_check( MMGWC_Payment_Context::unpaid_status( new WC_Order( 'GYD', 500.0, array( 'created_via' => $source ) ), 'status_cancelled', 'cancelled' ) === $status, 'A cancelled payment sets the right status for an order from: ' . $source );
+}
+$storefront = array( 'created_via' => 'checkout' );
+context_check( MMGWC_Payment_Context::unpaid_status( new WC_Order( 'GYD', 500.0, $storefront, 'mmg_initiated' ), 'status_cancelled', 'cancelled' ) === 'failed', 'A cancelled app approval stays payable, because the cart is already empty.' );
+context_check( MMGWC_Payment_Context::unpaid_status( new WC_Order( 'GYD', 500.0, $storefront + array( 'status' => 'failed' ) ), 'status_cancelled', 'cancelled' ) === 'failed', 'An order that already failed is not cancelled by a second attempt.' );
+$shop->cart->empty = true;
+context_check( MMGWC_Payment_Context::unpaid_status( new WC_Order( 'GYD', 500.0, $storefront ), 'status_cancelled', 'cancelled' ) === 'failed', 'A storefront order stays payable when the cart is empty.' );
+$any_order = new WC_Order( 'GYD' );
+context_check( ! MMGWC_Payment_Context::is_test_payment_on_live_store( $any_order, 'sandbox' ), 'A test payment is fine in a test store.' );
+$store_mode = 'live';
+context_check( MMGWC_Payment_Context::is_test_payment_on_live_store( $any_order, 'sandbox' ), 'A test payment is refused in a live store.' );
+context_check( ! MMGWC_Payment_Context::is_test_payment_on_live_store( $any_order, 'live' ), 'A live payment is accepted in a live store.' );
+context_check( ! MMGWC_Payment_Context::is_test_payment_on_live_store( new WC_Order( 'GYD', 500.0, array( 'paid' => 'yes' ) ), 'sandbox' ), 'An order that is already paid keeps its status.' );
 
 $hosted_config = array(
 	'mode' => 'sandbox',

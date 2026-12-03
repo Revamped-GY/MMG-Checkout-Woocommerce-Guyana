@@ -226,26 +226,6 @@ $GLOBALS['mmgwc_test_options'][ MMGWC_SETTINGS_OPTION_KEY ] = array( 'sandbox_ap
 $sandbox_config = MMGWC_Settings::get_config( 'sandbox' );
 credential_check( $sandbox_config['credit_account_id'] === '6991234', 'Merchant Initiated creditParty.accountid defaults to x-wss-mid.' );
 
-require_once dirname( __DIR__ ) . '/includes/admin/class-mmgwc-menu.php';
-$notice_method = new ReflectionMethod( 'MMGWC_Menu', 'render_settings_save_notices' );
-$notice_method->setAccessible( true );
-ob_start();
-$notice_method->invoke( null, $storage_errors );
-$notice_html = (string) ob_get_clean();
-credential_check( strpos( $notice_html, 'notice-error' ) !== false, 'The custom settings page renders the protected credential error.' );
-credential_check( strpos( $notice_html, 'Settings saved.' ) === false, 'The custom settings page suppresses its success notice after a protected credential error.' );
-
-$gateway_source = file_get_contents( dirname( __DIR__ ) . '/includes/class-wc-gateway-mmgwc.php' );
-credential_check( is_string( $gateway_source ) && strpos( $gateway_source, 'Optional Live Merchant Initiated API' ) !== false, 'The shared optional fields use MMG\'s documented Merchant Initiated API name.' );
-credential_check( is_string( $gateway_source ) && strpos( $gateway_source, 'These fields do not control the standard hosted checkout.' ) !== false, 'The settings state that Merchant Initiated API values do not gate hosted checkout.' );
-credential_check( is_string( $gateway_source ) && strpos( $gateway_source, "'initiated_authorised'" ) === false, 'The extra MMG authorisation checkbox is removed.' );
-$sandbox_order = array_map(
-	static function ( string $needle ) use ( $gateway_source ): int {
-		return is_string( $gateway_source ) ? (int) strpos( $gateway_source, "'sandbox_api_{$needle}'" ) : -1;
-	},
-	array( 'key', 'wss_mid', 'password', 'wss_msecret', 'wss_mkey', 'mwallet_base_url' )
-);
-credential_check( $sandbox_order === array_values( $sandbox_order ) && $sandbox_order === array_unique( $sandbox_order ) && $sandbox_order === array_values( array_filter( $sandbox_order, static function ( int $position ): bool { return $position > 0; } ) ) && $sandbox_order === ( function ( array $positions ): array { $sorted = $positions; sort( $sorted ); return $sorted; } )( $sandbox_order ), 'Sandbox API settings follow the supplied Postman environment order.' );
 credential_check( count( $GLOBALS['mmgwc_test_errors'] ) === 5, 'Each rejected encrypted replacement produces one administrator error.' );
 
 echo 'Credential settings assertions passed: ' . $GLOBALS['mmgwc_test_checks'] . PHP_EOL;

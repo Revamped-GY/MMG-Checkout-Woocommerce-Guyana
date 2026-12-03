@@ -24,8 +24,10 @@ final class MMGWC_Features {
 	 * actions that could lead to privilege escalation if granted to lower roles.
 	 */
 	public const RESTRICTED_CAPS = array(
+		'mmgwc_access_settings',
 		'mmgwc_access_importer',
 		'mmgwc_access_logs',
+		'mmgwc_access_support_bundle',
 		'mmgwc_manage_features',
 		'mmgwc_manage_roles',
 	);

@@ -34,18 +34,23 @@ class WC_Order_Item_Fee {
 class QR_Test_Order {
 	private $id;
 	public $paid = false;
+	public $customer_id = 0;
 	private $status = 'pending';
+	private $meta = array();
 	public function __construct( int $id ) { $this->id = $id; }
 	public function get_id(): int { return $this->id; }
 	public function is_paid(): bool { return $this->paid; }
 	public function add_item( $item ): void {}
 	public function calculate_totals(): void {}
-	public function update_meta_data( string $key, $value ): void {}
+	public function update_meta_data( string $key, $value ): void { $this->meta[ $key ] = $value; }
+	public function get_meta( string $key ) { return $this->meta[ $key ] ?? ''; }
 	public function set_payment_method( string $value ): void {}
 	public function set_payment_method_title( string $value ): void {}
 	public function get_status(): string { return $this->status; }
 	public function set_status( string $status ): void { $this->status = $status; }
 	public function save(): void {}
+	public function get_customer_id(): int { return $this->customer_id; }
+	public function set_customer_id( int $id ): void { $this->customer_id = $id; }
 	public function delete( bool $force ): void {}
 }
 
@@ -55,6 +60,8 @@ $GLOBALS['qr_test_orders'] = array();
 function absint( $value ): int { return abs( (int) $value ); }
 function sanitize_text_field( $value ): string { return trim( (string) $value ); }
 function get_current_user_id(): int { return 0; }
+function home_url( string $path = '' ): string { return 'https://shop.test' . $path; }
+function add_query_arg( array $args, string $url ): string { return $url . '?' . http_build_query( $args ); }
 function is_admin(): bool { return false; }
 function user_can( int $user_id, string $capability ): bool { return false; }
 function is_wp_error( $value ): bool { return $value instanceof WP_Error; }
@@ -104,6 +111,14 @@ $third = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $reusable_tok
 qr_order_check( $third instanceof QR_Test_Order && $third !== $first, 'A reusable QR creates its next order only after the previous order is paid.' );
 qr_order_check( count( $GLOBALS['qr_test_orders'] ) === 2, 'Exactly one replacement order is created after payment.' );
 
+$third->paid = true;
+$lock = new ReflectionClassConstant( 'MMGWC_QR_Payments', 'ORDER_LOCK_PREFIX' );
+$lock_key = $lock->getValue() . hash( 'sha256', $reusable_token );
+$owner = MMGWC_Atomic_Option::acquire_lock( $lock_key, 30 );
+$during_lock = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $reusable_token, $reusable, 600 );
+qr_order_check( $during_lock === false, 'A visitor who arrives while the next order is being created is not sent to the paid order.' );
+MMGWC_Atomic_Option::release_lock( $lock_key, $owner );
+
 $one_time_token = str_repeat( 'b', 64 );
 $one_time = array(
 	'type' => 'amount',
@@ -118,6 +133,20 @@ $one_time_order->paid = true;
 $one_time_again = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $one_time_token, $one_time, 600 );
 qr_order_check( $one_time_again === $one_time_order, 'A paid one-time QR cannot create a second order.' );
 qr_order_check( count( $GLOBALS['qr_test_orders'] ) === 3, 'The one-time QR remains bound to exactly one order.' );
+
+$one_time_order->paid = false;
+$one_time_order->set_status( 'cancelled' );
+$after_cancel = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $one_time_token, $one_time, 600 );
+qr_order_check( $after_cancel instanceof QR_Test_Order && $after_cancel !== $one_time_order, 'A cancelled payment does not close the link.' );
+$after_cancel->set_status( 'refunded' );
+$after_refund = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $one_time_token, $one_time, 600 );
+qr_order_check( $after_refund === $after_cancel, 'A refunded one-time payment keeps the link closed.' );
+
+qr_order_check( strpos( MMGWC_QR_Payments::public_link( $one_time_token ), $one_time_token ) !== false, 'The printed link holds the token, also after an order exists.' );
+$after_cancel->set_status( 'failed' );
+$after_cancel->customer_id = 7;
+$next_visitor = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $one_time_token, $one_time, 600 );
+qr_order_check( $next_visitor === $after_cancel && $after_cancel->customer_id === 0, 'An unpaid order opened by one customer can be paid by the next person with the link.' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "{$failures} of {$tests} QR order-idempotency tests failed.\n" );

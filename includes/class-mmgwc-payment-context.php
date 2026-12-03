@@ -122,6 +122,28 @@ final class MMGWC_Payment_Context {
 		return $status;
 	}
 
+	/**
+	 * The status of an order after MMG reports a cancelled, failed or timed-out
+	 * payment. An order from a link or from staff stays payable. A storefront order
+	 * is only cancelled while the customer still has the cart to order again.
+	 */
+	public static function unpaid_status( WC_Order $order, string $setting, string $fallback ): string {
+		if ( ! in_array( (string) $order->get_created_via(), array( 'checkout', 'store-api' ), true ) ) {
+			return 'failed';
+		}
+		$status = self::safe_unpaid_status( MMGWC_Settings::get( $setting, $fallback ), $fallback );
+		$cart = function_exists( 'WC' ) && isset( WC()->cart ) ? WC()->cart : null;
+		$can_order_again = is_object( $cart ) && ! $cart->is_empty() && $order->get_status() !== 'failed' && $order->get_payment_method() !== 'mmg_initiated';
+		return $status === 'cancelled' && ! $can_order_again ? 'failed' : $status;
+	}
+
+	/**
+	 * Test money must never pay an order in a store that has gone live.
+	 */
+	public static function is_test_payment_on_live_store( WC_Order $order, string $mode ): bool {
+		return $mode === 'sandbox' && MMGWC_Settings::get_mode() === 'live' && ! $order->is_paid();
+	}
+
 	public static function normalise_order_status_slug( $status ): string {
 		$status = is_string( $status ) ? trim( $status ) : '';
 		return strpos( $status, 'wc-' ) === 0 ? substr( $status, 3 ) : $status;
@@ -223,6 +245,64 @@ final class MMGWC_Payment_Context {
 		);
 	}
 
+	/**
+	 * Recovery of lost jobs runs from scheduled tasks and the admin area, at most
+	 * every five minutes.
+	 */
+	public static function should_recover( string $queue ): bool {
+		$in_background = ( function_exists( 'wp_doing_cron' ) && wp_doing_cron() ) || ( is_admin() && ! wp_doing_ajax() );
+		if ( ! $in_background || get_transient( 'mmgwc_recovered_' . $queue ) ) {
+			return false;
+		}
+		set_transient( 'mmgwc_recovered_' . $queue, 1, 5 * MINUTE_IN_SECONDS );
+		return true;
+	}
+
+	/**
+	 * Explain why a payment request or renewal link no longer takes payment, or
+	 * return an empty string.
+	 */
+	public static function closed_link_message( WC_Order $order ): string {
+		if ( (string) $order->get_meta( MMGWC_META_PAYMENT_REQUEST ) === 'yes' ) {
+			$expires_at = (int) $order->get_meta( MMGWC_META_PR_EXPIRES_AT );
+			if ( $expires_at > 0 && time() > $expires_at ) {
+				return 'This payment link has expired. Ask the store for a new one.';
+			}
+		}
+		if ( (string) $order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) === 'yes' && class_exists( 'MMGWC_Subscriptions' ) && ! MMGWC_Subscriptions::is_active_renewal_order( $order ) ) {
+			return 'This renewal link has expired or was replaced. Ask the store for a new one, or renew from My Account.';
+		}
+		return '';
+	}
+
+	/**
+	 * Stop an expired or replaced payment link before WooCommerce takes payment
+	 * on the order-pay page, whichever payment method is chosen.
+	 */
+	public static function block_closed_pay_page(): void {
+		$order = self::pay_page_order();
+		if ( ! $order || ! $order->needs_payment() ) {
+			return;
+		}
+		$message = self::closed_link_message( $order );
+		if ( $message !== '' ) {
+			wp_die( esc_html( $message ), 'Payment link closed', array( 'response' => 410, 'link_url' => esc_url( home_url( '/' ) ), 'link_text' => 'Back to the store' ) );
+		}
+	}
+
+	/**
+	 * The order on the current order-pay page, only when its secret key is in the
+	 * address.
+	 */
+	public static function pay_page_order(): ?WC_Order {
+		if ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url( 'order-pay' ) ) {
+			return null;
+		}
+		$key = isset( $_GET['key'] ) && is_scalar( $_GET['key'] ) ? wc_clean( wp_unslash( (string) $_GET['key'] ) ) : '';
+		$order = wc_get_order( absint( get_query_var( 'order-pay' ) ) );
+		return $order instanceof WC_Order && $key !== '' && hash_equals( (string) $order->get_order_key(), $key ) ? $order : null;
+	}
+
 	public static function prepare( WC_Order $order, array $config, string $expected_merchant_id, bool $persist = true ): array {
 		$total = (float) $order->get_total();
 		$order_currency = strtoupper( (string) $order->get_currency() );
@@ -239,6 +319,9 @@ final class MMGWC_Payment_Context {
 			$rate_info = MMGWC_FX::get_rate_to_gyd( $order_currency, false );
 			$conversion = MMGWC_FX::convert_and_round_to_gyd( $total, (float) $rate_info['rate'], 100 );
 			$mmg_total = (float) $conversion['rounded'];
+			if ( $mmg_total <= 0 ) {
+				throw new RuntimeException( 'The order total is too small to pay with MMG after conversion to GYD.' );
+			}
 			$order->update_meta_data( MMGWC_META_ORIGINAL_CURRENCY, $order_currency );
 			$order->update_meta_data( MMGWC_META_ORIGINAL_TOTAL, wc_format_decimal( $total, 2 ) );
 			$order->update_meta_data( MMGWC_META_FX_RATE, (string) $rate_info['rate'] );

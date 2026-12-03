@@ -24,6 +24,8 @@ $download_count = 0;
 
 function is_wp_error( $value ): bool { return $value instanceof WP_Error; }
 function get_site_transient( string $key ) { global $remote_info; return $remote_info; }
+define( 'MINUTE_IN_SECONDS', 60 );
+function set_site_transient( string $key, $value, int $ttl = 0 ): bool { return true; }
 function plugin_basename( string $file ): string { global $basename_override; return $basename_override ?? basename( $file ); }
 function trailingslashit( string $path ): string { return rtrim( $path, '/' ) . '/'; }
 function apply_filters( string $hook, $value ) { return $value; }

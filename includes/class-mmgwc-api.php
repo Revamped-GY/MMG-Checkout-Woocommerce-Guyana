@@ -7,6 +7,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class MMGWC_API {
 	private const MAX_RESPONSE_BYTES = 1048576;
 	private const DEFAULT_TOKEN_TTL = 90;
+	private const SIGN_IN_PAUSE = 900;
 	private static $last_token_error_code = '';
 
 	/**
@@ -34,6 +35,11 @@ final class MMGWC_API {
 			}
 		}
 		delete_transient( $cache_key );
+		$paused = self::sign_in_pause_reason( $config );
+		if ( $paused !== '' ) {
+			self::$last_token_error_code = $paused;
+			return null;
+		}
 
 		$url = rtrim( $base, '/' ) . '/e-commerce-login/mer';
 		$resp = wp_safe_remote_post(
@@ -64,7 +70,7 @@ final class MMGWC_API {
 		$body = (string) wp_remote_retrieve_body( $resp );
 		$data = strlen( $body ) <= self::MAX_RESPONSE_BYTES ? json_decode( $body, true ) : null;
 		if ( $code < 200 || $code >= 300 ) {
-			self::record_token_failure( $code, $data );
+			self::record_token_failure( $code, $data, $config );
 			return null;
 		}
 		if ( strlen( $body ) > self::MAX_RESPONSE_BYTES ) {
@@ -75,7 +81,7 @@ final class MMGWC_API {
 
 		$token = is_array( $data ) ? ( $data['access_token'] ?? null ) : null;
 		if ( ! is_string( $token ) || $token === '' || strlen( $token ) > 4096 ) {
-			self::record_token_failure( $code, $data );
+			self::record_token_failure( $code, $data, $config );
 			return null;
 		}
 
@@ -274,7 +280,17 @@ final class MMGWC_API {
 		return null;
 	}
 
-	private static function record_token_failure( int $http_code, $data ): void {
+	/**
+	 * Why sign-in attempts are paused for these details, or an empty string. MMG
+	 * locks an account after repeated wrong sign-ins, so shoppers must not keep
+	 * sending them. New details are not affected.
+	 */
+	public static function sign_in_pause_reason( array $config ): string {
+		$reason = get_transient( self::token_cache_key( $config ) . '_pause' );
+		return is_string( $reason ) ? $reason : '';
+	}
+
+	private static function record_token_failure( int $http_code, $data, array $config ): void {
 		$status_code = self::scalar_string( is_array( $data ) ? ( $data['statusCode'] ?? '' ) : '' );
 		$message = strtoupper( self::scalar_string( is_array( $data ) ? ( $data['message'] ?? '' ) : '' ) );
 
@@ -284,6 +300,10 @@ final class MMGWC_API {
 			self::$last_token_error_code = 'mmgwc_initiated_invalid_credentials';
 		} else {
 			self::$last_token_error_code = 'mmgwc_initiated_authentication_failed';
+		}
+
+		if ( self::$last_token_error_code !== 'mmgwc_initiated_authentication_failed' ) {
+			set_transient( self::token_cache_key( $config ) . '_pause', self::$last_token_error_code, self::SIGN_IN_PAUSE );
 		}
 
 		$safe_status = preg_replace( '/[^A-Za-z0-9_.-]/', '', $status_code ) ?? '';
@@ -298,11 +318,8 @@ final class MMGWC_API {
 	}
 
 	private static function token_error_message( string $error_code ): string {
-		if ( $error_code === 'mmgwc_initiated_account_locked' ) {
-			return 'The store\'s MMG Initiated API account is locked. No request was sent to the app. Choose MMG hosted checkout or another payment method.';
-		}
-		if ( $error_code === 'mmgwc_initiated_invalid_credentials' ) {
-			return 'MMG rejected the store\'s Initiated API sign-in. No request was sent to the app. Choose MMG hosted checkout or another payment method.';
+		if ( in_array( $error_code, array( 'mmgwc_initiated_account_locked', 'mmgwc_initiated_invalid_credentials' ), true ) ) {
+			return 'This store cannot send MMG app requests at the moment, so nothing was sent to your phone. Choose another way to pay.';
 		}
 		return 'MMG did not accept the API sign-in. Check the optional Initiated API details and try again.';
 	}

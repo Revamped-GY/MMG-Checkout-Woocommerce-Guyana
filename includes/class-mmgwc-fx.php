@@ -26,6 +26,15 @@ final class MMGWC_FX {
 	private const MAX_RATE_PER_UNIT = 100000.0; // 100,000 GYD per unit is far beyond any real currency.
 
 	/**
+	 * The last accepted rate per currency. New rates are compared with it, and it
+	 * keeps checkout working for a few days when the feed cannot be used.
+	 */
+	private const LAST_GOOD_OPTION = 'mmgwc_fx_last_good';
+	private const MAX_CHANGE = 0.15;
+	private const COMPARE_DAYS = 30;
+	private const FALLBACK_DAYS = 7;
+
+	/**
 	 * Validate that a currency code looks like ISO-4217 (3 uppercase letters).
 	 */
 	public static function is_valid_currency_code( string $code ): bool {
@@ -75,7 +84,7 @@ final class MMGWC_FX {
 
 		$last_error = '';
 		foreach ( $urls as $url ) {
-			$res = wp_remote_get(
+			$res = wp_safe_remote_get(
 				$url,
 				array(
 					'timeout'     => 10,
@@ -115,12 +124,12 @@ final class MMGWC_FX {
 			}
 
 			$rate = (float) $rates['gyd'];
-			if ( $rate < self::MIN_RATE_PER_UNIT || $rate > self::MAX_RATE_PER_UNIT ) {
-				$last_error = 'Rate out of plausible range';
-				MMGWC_Logger::warning( 'Rejected FX rate outside plausibility window', array(
+			if ( ! self::is_plausible_rate( $from, $rate, $force_refresh ) ) {
+				$last_error = 'The new rate is too far from the expected range';
+				MMGWC_Logger::warning( 'Rejected an exchange rate that is too far from the expected range', array(
 					'currency' => strtoupper( $from ),
 					'rate'     => $rate,
-					'source'   => $url,
+					'feed'     => $url,
 				) );
 				continue;
 			}
@@ -134,17 +143,50 @@ final class MMGWC_FX {
 			);
 
 			set_transient( $cache_key, $payload, $ttl );
+			$saved          = get_option( self::LAST_GOOD_OPTION, array() );
+			$saved          = is_array( $saved ) ? $saved : array();
+			$saved[ $from ] = $payload;
+			update_option( self::LAST_GOOD_OPTION, $saved, false );
 			return $payload;
 		}
 
-		// If fetch fails, try to return the last cached rate (even if stale).
-		$cached = get_transient( $cache_key );
-		if ( is_array( $cached ) && isset( $cached['rate'] ) && is_numeric( $cached['rate'] ) ) {
-			$cached['cached'] = true;
-			return $cached;
+		$last_good = self::last_good_rate( $from );
+		if ( $last_good !== null && ( time() - (int) $last_good['fetched_at'] ) <= self::FALLBACK_DAYS * DAY_IN_SECONDS ) {
+			$last_good['cached'] = true;
+			// Try the feed again soon, but not on every checkout.
+			set_transient( $cache_key, $last_good, 15 * MINUTE_IN_SECONDS );
+			return $last_good;
 		}
 
 		throw new RuntimeException( 'Could not fetch exchange rate for ' . strtoupper( $from ) . ' to GYD. ' . ( $last_error !== '' ? $last_error : '' ) );
+	}
+
+	private static function last_good_rate( string $from ): ?array {
+		$saved = get_option( self::LAST_GOOD_OPTION, array() );
+		$last  = is_array( $saved ) ? ( $saved[ $from ] ?? null ) : null;
+		return is_array( $last ) && isset( $last['rate'], $last['fetched_at'] ) && is_numeric( $last['rate'] ) && (float) $last['rate'] > 0 ? $last : null;
+	}
+
+	/**
+	 * A store administrator can accept a large move with "Refresh rate". The fixed
+	 * limits always apply.
+	 */
+	private static function is_plausible_rate( string $from, float $rate, bool $accept_large_move ): bool {
+		if ( $rate < self::MIN_RATE_PER_UNIT || $rate > self::MAX_RATE_PER_UNIT ) {
+			return false;
+		}
+		if ( $from === 'usd' ) {
+			/** Filter the accepted range of GYD for one US dollar. */
+			$range = (array) apply_filters( 'mmgwc_fx_usd_range', array( 150.0, 300.0 ) );
+			if ( count( $range ) === 2 && ( $rate < (float) reset( $range ) || $rate > (float) end( $range ) ) ) {
+				return false;
+			}
+		}
+		$last = self::last_good_rate( $from );
+		if ( $accept_large_move || $last === null || ( time() - (int) $last['fetched_at'] ) > self::COMPARE_DAYS * DAY_IN_SECONDS ) {
+			return true;
+		}
+		return abs( $rate - (float) $last['rate'] ) <= self::MAX_CHANGE * (float) $last['rate'];
 	}
 
 	/**

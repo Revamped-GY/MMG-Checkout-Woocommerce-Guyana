@@ -2,6 +2,58 @@
 
 All notable changes to MMG Checkout for WooCommerce are recorded here. The format follows Keep a Changelog and the project follows Semantic Versioning.
 
+## [2.17.0] - 2026-12-03
+
+### Added
+
+- A new settings page with six sections, a payment status that says what is missing and a layout for phones.
+- Settings save without reloading the page and only the changed fields are sent. The page also works without JavaScript.
+- The MMG ZIP file can be uploaded on the settings page.
+- Keys, addresses and choices are checked before saving. Each problem is shown beside its field and nothing is saved until it is fixed.
+
+### Changed
+
+- **Manage** under WooCommerce → Settings → Payments opens the MMG settings page.
+- Admin notices about missing MMG details use plain words and link to the right section.
+- Every admin page has one heading and every field has a label for screen readers.
+- The MMG logo file is 16 KB instead of 197 KB.
+- Tested with WooCommerce 11.3.
+
+### Fixed
+
+- An account imported from the MMG ZIP file works without a saved checkout address.
+- The switch for app approval in the WooCommerce payments list changes the setting.
+- The MMG logo beside app approval has the right size on the classic checkout.
+- A locked or rejected MMG API sign-in is reported to the store, and the customer is asked to choose another way to pay.
+- A one-time QR link reuses its unpaid order when two requests arrive together.
+- The Logs page finds the log file on current WooCommerce versions without a deprecation notice.
+- An expired payment request or renewal link no longer takes payment, and payment requests accept MMG only. With **Lock prices** off, the customer sees current prices the first time the link is opened. These options existed before but did not take effect on the store.
+- A cancelled payment no longer closes a QR link, a payment request, a renewal link or an order created by staff.
+- After such a payment the customer returns to a page with a payment button. A customer who still has the cart returns to the checkout.
+- A cancelled or failed app approval shows a **Pay again** button and returns the reserved stock.
+- A QR link that a signed-in customer opened without paying works for the next person.
+- Checkout keeps working with the last good exchange rate for up to seven days when the rate feed is down.
+- Logs are kept for the number of days chosen in Settings, also when detailed logs are off.
+- Renewal reminders are no longer held back when a store has more than 500 overdue subscriptions.
+
+### Security
+
+- Credentials are encrypted on every save, including saves through the WooCommerce REST API, and the REST API no longer returns them. Values stored before encryption existed are encrypted after the update.
+- Credentials are no longer loaded on every page after a switch is changed in the WooCommerce payments list.
+- My Invoices and My Subscriptions show only records linked to the signed-in account. A matching email address is not enough.
+- A purchase with another customer's email address cannot change that customer's subscription.
+- Sign-ins to MMG pause for 15 minutes after MMG rejects or locks the account, so shoppers cannot keep it locked.
+- App approval requests are limited to five for one phone and 20 for one address in ten minutes, with a higher limit for one connection.
+- A test payment that finishes after the store goes live does not pay the order.
+- Exchange rates that move more than 15% from the last good rate are refused for 30 days or until an administrator refreshes the rate. An order that converts to zero GYD cannot be paid.
+- Order pages show the MMG transaction ID only after payment and never the checkout session ID.
+- CSV exports keep a name with a quotation mark and a backslash in one cell.
+- Only administrators can grant access to Settings and the Support Bundle. A role manager without that right leaves restricted access as it is.
+- The updater accepts GitHub packages only from this repository's releases, refuses older versions and waits 15 minutes after a failed check.
+- Support bundles are deleted from the server when a download is cancelled. Very long, escaped and cut-off secrets are removed from them.
+- Uninstalling removes the data from every site of a network, with the MMG log files.
+- Reloading MMG's return address no longer repeats the lookup or the order notes, and old checkout session records are deleted after 90 days.
+
 ## [2.16.3] - 2026-11-07
 
 ### Fixed

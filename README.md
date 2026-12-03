@@ -1,107 +1,86 @@
 # MMG Checkout for WooCommerce
 
-A WooCommerce payment gateway and merchant operations toolkit for MMG (Mobile Money Guyana). Built and maintained by Revamped GY.
+Accept MMG (Mobile Money Guyana) payments in your WooCommerce store. Customers choose MMG at checkout, pay on MMG's secure page and return to your store, where the order updates automatically.
 
-The plugin adds MMG as a payment method on classic and Block checkout, handles encrypted callbacks and bundles a set of admin tools that most Guyanese stores end up needing once they go live: credential importer, diagnostics, exports, payment requests, QR payments, reminder-based subscriptions, support bundle, role manager and a self-hosted updater.
+[Download the latest version](https://github.com/Revamped-GY/MMG-Checkout-Woocommerce-Guyana/releases/latest/download/mmg-checkout-woocommerce.zip) · [Changelog](CHANGELOG.md) · [Plugin page](https://revamped.gy/mmg-woocommerce-plugin-guyana)
 
-## Features
+![MMG Checkout settings in WordPress](.github/images/settings.png)
 
-- MMG payment method on classic checkout and WooCommerce Blocks checkout
-- Compact hosted-checkout guidance with responsive image previews
-- Optional MMG app approval requests using the documented Merchant Initiated API
-- Sandbox (UAT) and Live mode with one-click switching
-- Credential importer that reads hosted checkout packages and optional Merchant Initiated Postman environments
-- Resilient callback handling with three URL shapes accepted, idempotent processing and clear order notes
-- Currency conversion to GYD for non-GYD stores with rounding to the nearest 100
-- Verify Payment and Resend Payment Link tools on the order screen
-- Payment Requests using the standard WooCommerce pay-for-order flow
-- QR Payments with locally generated SVG codes (no third-party QR services)
-- Reminder-based subscription renewals with a custom subscriber table
-- Customer portal endpoints under My Account: My Invoices, My Subscriptions
-- Detailed CSV exports and a monthly summary export, both Excel-safe
-- Lightweight Analytics dashboard for weekly and monthly totals
-- Diagnostics page with environment checks, callback URLs and rate refresh
-- Support Bundle that ships a redacted ZIP for faster troubleshooting
-- Feature Manager and Role Manager for module-level access control
-- Self-hosted updater that reads from GitHub Releases
+## What it does
 
-## Tech stack
+**At checkout**
 
-- WordPress plugin (PHP 7.4+, WordPress 6.0+)
-- WooCommerce 7.0 or later, tested up to 9.4
-- RSA-OAEP (SHA-256) crypto using OpenSSL with a hand-rolled OAEP wrapper to match MMG's reference implementation
-- AES-256-GCM at-rest encryption for secrets and private keys, keyed on the site's `AUTH_KEY`
-- WooCommerce Blocks Cart and Checkout integration
+- Adds MMG to the classic checkout and the WooCommerce block checkout
+- Shows customers a short guide to the MMG login page
+- Can also send a payment request to the customer's MMG app, using MMG's Merchant Initiated API
+- Converts other currencies to Guyana dollars for stores that do not sell in GYD
+
+**For the store**
+
+- Fills in your account details from the ZIP file MMG sends you
+- Switches between Test and Live payments
+- Payment requests: send a customer a secure link to pay an invoice
+- QR payments: print or share a code for a fixed amount or a product
+- Subscriptions: renewal reminders with a payment link
+- Payment exports, a monthly summary and an analytics page
+- Payment checks on the order screen, setup diagnostics and redacted support files
+- Control over which staff roles can use each tool
+
+Subscriptions are reminders. The customer approves each payment, so MMG is never charged automatically.
 
 ## Requirements
 
-- WordPress 6.0 or newer
-- PHP 7.4 or newer (PHP 8.x supported)
-- WooCommerce 7.0 or newer
-- OpenSSL extension (default on every supported PHP build)
-- A live or sandbox MMG Merchant Checkout credential package from MMG Merchant Services
+| | Minimum | Tested up to |
+|---|---|---|
+| WordPress | 6.0 | 7.1 |
+| WooCommerce | 7.0 | 11.3 |
+| PHP | 7.4 | 8.4 |
 
-## Installation
+You also need the OpenSSL extension for PHP and an MMG Merchant Checkout account. MMG Merchant Services provides the Sandbox and Live account files.
 
-1. Download [`mmg-checkout-woocommerce.zip`](https://github.com/Revamped-GY/MMG-Checkout-Woocommerce-Guyana/releases/latest/download/mmg-checkout-woocommerce.zip) from the latest release.
-2. In WordPress admin go to **Plugins → Add New → Upload Plugin** and upload the ZIP.
-3. Activate the plugin.
-4. Go to **MMG Checkout → Importer** and upload your MMG credential package (Sandbox first).
-5. Test the complete Sandbox checkout and callback flow.
-6. Import the Live credential package and switch the mode when the store is ready.
+## Install
 
-## Configuration
-
-Most settings live under **WP Admin → MMG Checkout → Settings**. Sensitive values (private keys, secret keys, optional API credentials) are encrypted at rest. You can also override any setting from `wp-config.php` using a constant. The Diagnostics page lists every supported constant with example syntax.
-
-The callback URL is shown on the Diagnostics page. MMG's [Merchant Checkout documentation](https://mmg.gy/developer/Merchant%20Checkout.html) calls this the Response URL. Copy the Diagnostics value into the merchant configuration used for the active environment.
-
-## Usage
-
-After installation customers see MMG on the checkout page next to the other payment methods. They click **Place Order**, get redirected to the MMG hosted page, complete OTP authorisation and return to the order received page.
-
-For invoice-style billing use **MMG Checkout → Payment Requests** to create a pay-for-order link and send it to the customer. For repeat billing use **MMG Checkout → Subscriptions** to track subscribers and schedule reminder emails. For in-person or shareable payment use **MMG Checkout → QR Payments** to generate a QR or short link.
+1. Download [mmg-checkout-woocommerce.zip](https://github.com/Revamped-GY/MMG-Checkout-Woocommerce-Guyana/releases/latest/download/mmg-checkout-woocommerce.zip).
+2. In WordPress, go to **Plugins → Add New Plugin → Upload Plugin**, upload the ZIP and activate it.
+3. Go to **MMG Checkout → Settings**. Copy the **Response URL** and send it to MMG Merchant Services when you request your account files.
+4. Open **MMG account** and upload the Sandbox ZIP from MMG.
+5. Turn on **Accept MMG payments** and place a test order.
+6. Upload the Live ZIP, then switch the payment mode to **Live**.
 
 ## Updates
 
-Version 2.16.0 corrected the GitHub update channel and requires a matching `.zip.sha256` sidecar before WordPress can install the ZIP. Versions 2.13.1 through 2.14.21 read the legacy manifest at `revamped.gy/updates/mmg-checkout.json`, which names the current release, and use this repository from then on. Update metadata is checked during normal WordPress update checks and successful responses are cached for six hours. A version-bumped push to `main` creates the matching release and installable assets after PHP 7.4 to 8.3 validation. Later pushes at the same version do not publish another update. Since 2.16.3 an update keeps the plugin in the folder it was installed in, and the `Update URI` header keeps wordpress.org from offering a plugin with the same slug.
+WordPress shows new versions on the Plugins and Updates pages, like any other plugin. Turn on automatic updates for MMG Checkout to install them without a click. Each update is checked against its published SHA-256 checksum before WordPress installs it.
 
-Version 2.16.2 follows MMG's two published flows. Standard hosted checkout requires only the Checkout URL, Merchant ID, Client ID, Merchant Name, Secret Key and PEM keys documented for [Merchant Checkout](https://mmg.gy/developer/Merchant%20Checkout.html). Its encrypted Checkout Response can complete the matching WooCommerce order. The separate [Merchant Initiated API](https://mmg.gy/developer/Merchant%20Initiated.html) credentials are optional for hosted checkout and are used for approval requests plus an additional Transaction Lookup when configured. The importer can read these optional values from a Postman environment inside the MMG ZIP or from a separate JSON file for Sandbox or Live.
+## Solving common problems
 
-The optional **Approve in the MMG app** method sends a payment request to the customer's registered phone number. Configure `x-api-key`, `x-wss-mid`, API password, `x-wss-msecret`, `x-wss-mkey` and the API base URL for the active mode. The merchant `creditParty.accountid` uses `x-wss-mid` unless a separate account is entered. The UAT base URL is provided as the Sandbox default. Public documentation examples are not credentials for every merchant.
+| Problem | What to do |
+|---|---|
+| MMG does not show at checkout | Open **MMG Checkout → Settings**. The status at the top says what is missing. |
+| An order stays on Pending payment | Open the order and select **Verify payment**. This needs the optional Merchant Initiated API details. Without them, check the transaction in your MMG dashboard. |
+| MMG shows paid but the order did not change | Check that MMG has the same Response URL as your settings page. |
+| Payments fail after changing mode | Test details only work in Test mode and Live details only work in Live mode. Upload the matching ZIP. |
+| The MMG page stops after switching between Login and QR | Return to checkout and place the order again. This starts a fresh MMG session. |
 
-Credential-bearing API requests are restricted to MMG-controlled domains by default. A store using another configured production domain can add only that domain through the `mmgwc_allowed_api_hosts` filter.
+For more help, go to **MMG Checkout → Support Bundle** and send the file to [Revamped GY](https://revamped.gy). Passwords and keys are removed from it.
 
-If you need to point the updater somewhere else, the GitHub repository can be filtered:
+## For developers
 
-```php
-add_filter( 'mmgwc_github_repo', function() {
-    return 'your-org/your-fork';
-} );
-```
+Settings can be set in `wp-config.php` instead of the database. The Diagnostics page lists every constant.
+
+| Filter | Purpose |
+|---|---|
+| `mmgwc_gateway_icon_url` | Change the logo at checkout |
+| `mmgwc_allowed_api_hosts` | Allow another MMG API domain |
+| `mmgwc_allowed_checkout_hosts` | Allow another MMG checkout domain |
+| `mmgwc_checkout_session_reuse_seconds` | Change how long a new MMG session can be reused. The default is 15 seconds. |
+| `mmgwc_github_repo` | Read updates from a fork |
+
+MMG's own documentation covers [Merchant Checkout](https://mmg.gy/developer/Merchant%20Checkout.html) and the [Merchant Initiated API](https://mmg.gy/developer/Merchant%20Initiated.html). See [CONTRIBUTING.md](CONTRIBUTING.md) to work on the code.
 
 ## Security
 
-Please report security issues privately. See [SECURITY.md](SECURITY.md) for details. Do not open a public issue for anything that could be used to compromise a live store.
-
-The plugin handles encrypted MMG payment tokens, never logs raw secrets or PEM blocks, encrypts protected settings at rest and refuses GitHub update packages without a matching SHA-256 checksum.
-
-## Troubleshooting
-
-- The Diagnostics page surfaces most setup problems (missing callback URL, missing credentials, currency conversion off, OpenSSL missing).
-- The Logs page shows recent plugin log entries with secrets redacted. Enable Debug logging in Settings before reproducing an issue.
-- The Support Bundle on the Support page produces a single ZIP with diagnostics and redacted logs. Send that to support instead of screenshots.
-- "Unable to process your request" on the MMG page after an abandoned attempt means MMG saw a duplicate `merchantTransactionId`. Plugin versions 2.14.20 and later regenerate this on every retry, so an upgrade resolves it.
-- MMG's hosted page can create overlapping QR requests when a customer switches quickly between Pay with QR and Login. Return to checkout and start a fresh session. This race is inside MMG's page, so the plugin cannot cancel those requests directly.
-
-## Changelog
-
-See [CHANGELOG.md](CHANGELOG.md) for the full list of changes per version.
+Keys and passwords are encrypted in the database and kept out of the logs. Report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Licence
 
-Released under the GPLv2 or later, the same licence WordPress and WooCommerce use. The full text is available at [https://www.gnu.org/licenses/old-licenses/gpl-2.0.html](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html). The licence is also declared in the plugin header at the top of `mmg-checkout-woocommerce.php`.
-
-## Author
-
-Built by [Revamped GY](https://revamped.gy). Plugin landing page: [revamped.gy/mmg-woocommerce-plugin-guyana](https://revamped.gy/mmg-woocommerce-plugin-guyana).
+[GPL version 2](LICENSE) or later. Built and maintained by [Revamped GY](https://revamped.gy). The MMG name and logo belong to MMG.

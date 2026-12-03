@@ -221,9 +221,13 @@ final class MMGWC_Atomic_Option {
 		if ( ! function_exists( 'wp_cache_delete' ) ) {
 			return;
 		}
+		// These rows are never autoloaded, so the shared alloptions cache stays valid.
 		wp_cache_delete( $key, 'options' );
-		wp_cache_delete( 'alloptions', 'options' );
-		wp_cache_delete( 'notoptions', 'options' );
+		$missing = function_exists( 'wp_cache_get' ) ? wp_cache_get( 'notoptions', 'options' ) : false;
+		if ( is_array( $missing ) && isset( $missing[ $key ] ) ) {
+			unset( $missing[ $key ] );
+			wp_cache_set( 'notoptions', $missing, 'options' );
+		}
 	}
 
 	private static function random_token(): string {

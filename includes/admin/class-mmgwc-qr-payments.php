@@ -121,7 +121,6 @@ public static function render(): void {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'QR Payments' );
 		}
-		echo '<h1>QR MMG Payments</h1>';
 
 		// Redirect mode settings.
 		$settings = get_option( MMGWC_SETTINGS_OPTION_KEY, array() );
@@ -191,32 +190,32 @@ public static function render(): void {
 		echo '<input type="hidden" name="action" value="mmgwc_qr_create" />';
 		wp_nonce_field( 'mmgwc_qr_create' );
 
-		echo '<p><label><strong>Type</strong></label><br>';
-		echo '<select name="type" class="regular-text">';
+		echo '<p><label for="mmgwc-qr-type"><strong>Type</strong></label><br>';
+		echo '<select id="mmgwc-qr-type" name="type" class="regular-text">';
 		echo '<option value="amount">Fixed Amount</option>';
 		echo '<option value="product">Product</option>';
 		echo '</select></p>';
 
-		echo '<p><label><strong>Label</strong></label><br>';
-		echo '<input type="text" name="label" class="regular-text" value="MMG Payment" /></p>';
+		echo '<p><label for="mmgwc-qr-label"><strong>Label</strong></label><br>';
+		echo '<input id="mmgwc-qr-label" type="text" name="label" class="regular-text" value="MMG Payment" /></p>';
 
-		echo '<p><label><strong>Amount</strong> (store currency)</label><br>';
-		echo '<input type="text" name="amount" class="regular-text" placeholder="e.g. 5000" /></p>';
+		echo '<p><label for="mmgwc-qr-amount"><strong>Amount</strong> (store currency)</label><br>';
+		echo '<input type="text" id="mmgwc-qr-amount" name="amount" class="regular-text" placeholder="e.g. 5000" /></p>';
 
-		echo '<p><label><strong>Product ID</strong></label><br>';
-		echo '<input type="number" name="product_id" class="regular-text" placeholder="e.g. 123" /></p>';
+		echo '<p><label for="mmgwc-qr-product-id"><strong>Product ID</strong></label><br>';
+		echo '<input id="mmgwc-qr-product-id" type="number" name="product_id" class="regular-text" placeholder="e.g. 123" /></p>';
 
-		echo '<p><label><strong>Variation ID</strong> (optional)</label><br>';
-		echo '<input type="number" name="variation_id" class="regular-text" placeholder="e.g. 456" /></p>';
+		echo '<p><label for="mmgwc-qr-variation-id"><strong>Variation ID</strong> (optional)</label><br>';
+		echo '<input type="number" id="mmgwc-qr-variation-id" name="variation_id" class="regular-text" placeholder="e.g. 456" /></p>';
 
-		echo '<p><label><strong>Quantity</strong></label><br>';
-		echo '<input type="number" name="qty" class="small-text" value="1" min="1" /></p>';
+		echo '<p><label for="mmgwc-qr-qty"><strong>Quantity</strong></label><br>';
+		echo '<input id="mmgwc-qr-qty" type="number" name="qty" class="small-text" value="1" min="1" /></p>';
 
-		echo '<p><label><strong>Expires in</strong> (days)</label><br>';
-		echo '<input type="number" name="expires_days" class="small-text" value="7" min="1" /></p>';
+		echo '<p><label for="mmgwc-qr-expires-days"><strong>Expires in</strong> (days)</label><br>';
+		echo '<input type="number" id="mmgwc-qr-expires-days" name="expires_days" class="small-text" value="7" min="1" /></p>';
 
-		echo '<p><label><strong>Reuse the same order until paid</strong></label><br>';
-		echo '<select name="one_time" class="regular-text">';
+		echo '<p><label for="mmgwc-qr-one-time"><strong>Reuse the same order until paid</strong></label><br>';
+		echo '<select id="mmgwc-qr-one-time" name="one_time" class="regular-text">';
 		echo '<option value="yes">Yes (recommended)</option>';
 		echo '<option value="no">No (create a new order each scan)</option>';
 		echo '</select></p>';

@@ -34,7 +34,6 @@ final class MMGWC_Rewrites {
 	public static function activate() : void {
 		self::add_rules();
 		flush_rewrite_rules();
-		update_option( 'mmgwc_version', MMGWC_VERSION, false );
 	}
 
 	public static function deactivate() : void {

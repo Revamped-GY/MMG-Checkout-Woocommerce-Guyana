@@ -45,7 +45,7 @@ final class MMGWC_Menu {
 			'Settings',
 			MMGWC_Features::cap_for( 'settings' ),
 			'mmgwc-settings',
-			array( __CLASS__, 'render_settings' )
+			array( 'MMGWC_Settings_Page', 'render' )
 		);
 
 		if ( MMGWC_Features::is_enabled( 'importer' ) ) {
@@ -208,11 +208,10 @@ final class MMGWC_Menu {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Overview' );
 		}
-		echo '<h1>MMG Checkout</h1>';
 
 		echo '<p>MMG Checkout adds MMG Merchant Checkout to WooCommerce, including payment requests, subscriptions, exports, diagnostics, and order tools.</p>';
 
-		echo '<p><strong>Status:</strong> ' . ( $enabled ? '<span style="color:#1a7f37">Enabled</span>' : '<span style="color:#b32d2e">Disabled</span>' ) . '</p>';
+		echo '<p><strong>Status:</strong> ' . ( $enabled ? '<span style="color:#116b34">Enabled</span>' : '<span style="color:#b32d2e">Disabled</span>' ) . '</p>';
 		echo '<p><strong>Mode:</strong> ' . esc_html( ucfirst( (string) $mode ) ) . '</p>';
 
 		echo '<h2>Quick Start</h2>';
@@ -295,93 +294,6 @@ final class MMGWC_Menu {
 			echo '</div>';
 	}
 
-	public static function render_settings(): void {
-		if ( ! current_user_can( MMGWC_Features::cap_for( 'settings' ) ) ) {
-			wp_die( esc_html__( 'You do not have permission to access this page.', 'mmg-checkout-woocommerce' ) );
-		}
-
-		if ( ! class_exists( 'WC_Payment_Gateway' ) || ! class_exists( 'WC_Gateway_MMGWC' ) ) {
-			echo '<div class="wrap mmgwc-wrap">';
-			if ( class_exists( 'MMGWC_Admin_UI' ) ) {
-				MMGWC_Admin_UI::brandbar( 'Settings' );
-			}
-			echo '<h1>MMG Checkout Settings</h1><p>WooCommerce is not active. Please activate WooCommerce to configure MMG Checkout.</p>';
-			echo '</div>';
-			return;
-		}
-
-		$gateway = new WC_Gateway_MMGWC();
-		$gateway->init_form_fields();
-		$gateway->init_settings();
-
-		if ( isset( $_POST['mmgwc_save_settings'] ) ) {
-			check_admin_referer( 'mmgwc_save_settings', 'mmgwc_nonce' );
-			MMGWC_Secure_Store::reset_operation_errors();
-
-			$post_data = wp_unslash( $_POST );
-			$new_values = array();
-			foreach ( $gateway->form_fields as $key => $field ) {
-				$type = $field['type'] ?? 'text';
-				if ( in_array( $type, array( 'title' ), true ) ) {
-					continue;
-				}
-				$new_values[ $key ] = $gateway->get_field_value( $key, $field, $post_data );
-			}
-
-			// Merge with the existing option so unrelated keys (for example qr_checkout_fallback,
-			// stored by the QR admin page) are not silently wiped. Encryption of protected
-			// fields and autoload=no are handled by MMGWC_Settings::update_partial().
-			MMGWC_Settings::update_partial( $new_values );
-			$storage_errors = MMGWC_Secure_Store::operation_errors();
-
-			if ( empty( $storage_errors ) ) {
-				MMGWC_Logger::info( 'MMG gateway settings saved', array( 'user_id' => get_current_user_id() ) );
-			} else {
-				MMGWC_Logger::warning( 'MMG gateway settings saved with rejected protected credential changes', array( 'user_id' => get_current_user_id() ) );
-			}
-			self::render_settings_save_notices( $storage_errors );
-
-			$gateway->init_form_fields();
-			$gateway->init_settings();
-		}
-
-		echo '<div class="wrap mmgwc-wrap">';
-		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
-			MMGWC_Admin_UI::brandbar( 'Settings' );
-		}
-		echo '<h1>MMG Checkout Settings</h1>';
-		echo '<p>Configure your Sandbox (UAT) and Live (Production) MMG credentials below. You can also import these automatically from the MMG zip package using <strong>MMG Checkout → Importer</strong>.</p>';
-		$unreadable = MMGWC_Settings::unreadable_protected_keys();
-		if ( ! empty( $unreadable ) ) {
-			echo '<div class="notice notice-error inline"><p><strong>One or more protected MMG credentials cannot be decrypted on this site.</strong> Re-enter each field marked below using the original credential value. Checkout remains unavailable while an active credential is unreadable.</p></div>';
-		}
-
-		echo '<form method="post" action="">';
-		wp_nonce_field( 'mmgwc_save_settings', 'mmgwc_nonce' );
-		echo '<table class="form-table">';
-		// Render the same fields as WooCommerce uses for the gateway.
-		$gateway->generate_settings_html();
-		echo '</table>';
-		submit_button( 'Save changes', 'primary', 'mmgwc_save_settings' );
-		echo '</form>';
-
-		echo '<p style="margin-top:16px;">Need help? <a href="' . esc_url( admin_url( 'admin.php?page=mmgwc-help' ) ) . '">Open the Help page</a>.</p>';
-		echo '</div>';
-	}
-
-	/**
-	 * Render one factual outcome for a custom settings-page save.
-	 */
-	private static function render_settings_save_notices( array $storage_errors ): void {
-		if ( empty( $storage_errors ) ) {
-			echo '<div class="notice notice-success"><p>Settings saved.</p></div>';
-			return;
-		}
-		foreach ( array_unique( $storage_errors ) as $message ) {
-			echo '<div class="notice notice-error"><p>' . esc_html( (string) $message ) . '</p></div>';
-		}
-	}
-
 	public static function render_logs(): void {
 		if ( ! current_user_can( MMGWC_Features::cap_for( 'logs' ) ) ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'mmg-checkout-woocommerce' ) );
@@ -393,22 +305,30 @@ final class MMGWC_Menu {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Logs' );
 		}
-		echo '<h1>MMG Checkout Logs</h1>';
 		echo '<p>MMG Checkout writes logs using WooCommerce logging. You can view logs at <a href="' . esc_url( $logs_url ) . '">WooCommerce → Status → Logs</a>.</p>';
 		echo '<p><strong>Log source:</strong> <code>' . esc_html( MMGWC_LOG_SOURCE ) . '</code></p>';
 
-		if ( function_exists( 'wc_get_log_file_path' ) ) {
-			$path = wc_get_log_file_path( MMGWC_LOG_SOURCE );
-			if ( $path && file_exists( $path ) && is_readable( $path ) ) {
-				$tail = self::tail_file( $path, 200 );
-				echo '<h2>Latest entries</h2>';
-				echo '<pre style="max-width: 1100px; white-space: pre-wrap; background:#fff; border:1px solid #ccd0d4; padding:12px; max-height: 420px; overflow:auto;">' . esc_html( $tail ) . '</pre>';
-			} else {
-				echo '<p>No readable log file found yet. Enable Debug in settings, run a test payment, then check again.</p>';
-			}
+		$path = self::latest_log_file();
+		if ( $path !== '' ) {
+			echo '<h2>Latest entries</h2>';
+			echo '<pre class="mmgwc-log" tabindex="0" role="region" aria-label="Latest log entries">' . esc_html( self::tail_file( $path, 200 ) ) . '</pre>';
+		} else {
+			echo '<p>Nothing has been logged yet. Turn on Detailed logs in Settings, make a test payment, then look here again.</p>';
 		}
 
 		echo '</div>';
+	}
+
+	private static function latest_log_file(): string {
+		$logging = '\\Automattic\\WooCommerce\\Utilities\\LoggingUtil';
+		$directory = method_exists( $logging, 'get_log_directory' ) ? $logging::get_log_directory() : ( defined( 'WC_LOG_DIR' ) ? WC_LOG_DIR : '' );
+		if ( (string) $directory === '' ) {
+			return '';
+		}
+		$files = glob( trailingslashit( $directory ) . MMGWC_LOG_SOURCE . '-*.log' );
+		$files = array_filter( (array) $files, 'is_readable' );
+		usort( $files, static function ( string $a, string $b ): int { return (int) filemtime( $b ) <=> (int) filemtime( $a ); } );
+		return (string) reset( $files );
 	}
 
 	private static function tail_file( string $path, int $lines = 200 ): string {
@@ -457,7 +377,6 @@ final class MMGWC_Menu {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Help' );
 		}
-		echo '<h1>MMG Checkout Help</h1>';
 
 		echo '<h2>Where to find everything</h2>';
 		echo '<ul style="list-style:disc;padding-left:18px;max-width:900px">';

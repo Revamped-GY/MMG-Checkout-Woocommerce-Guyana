@@ -15,6 +15,7 @@ final class MMGWC_Initiated_Payments {
 	private const CRON_HOOK = 'mmgwc_check_initiated_payment';
 	private const ACTION_GROUP = 'mmg-checkout';
 	private const START_LOCK_TTL = 90;
+	private const REQUEST_WINDOW = 600;
 	private const SCHEDULE_LOCK_TTL = 30;
 	private const SCHEDULING_DISABLED_OPTION = 'mmgwc_initiated_scheduling_disabled';
 	private const PENDING_PREFIX = 'mmgwc_initiated_pending_';
@@ -28,8 +29,46 @@ final class MMGWC_Initiated_Payments {
 		add_action( 'wp_ajax_nopriv_mmgwc_initiated_status', array( __CLASS__, 'ajax_status' ) );
 		add_action( 'woocommerce_thankyou_mmg_initiated', array( __CLASS__, 'render_customer_status' ), 10, 1 );
 		if ( (string) get_option( self::PENDING_MARKER, 'no' ) === 'yes' ) {
-			add_action( 'init', array( __CLASS__, 'recover_pending_orders' ), 1 );
+			add_action( 'init', array( __CLASS__, 'recover_in_background' ), 1 );
 		}
+	}
+
+	public static function recover_in_background(): void {
+		if ( MMGWC_Payment_Context::should_recover( 'approvals' ) ) {
+			self::recover_pending_orders();
+		}
+	}
+
+	/**
+	 * Limit how often approval requests are sent to one phone and from one address,
+	 * so that the store cannot be used to pester other people's phones. A visitor can
+	 * invent the forwarded address, so the connection itself has a limit as well. It
+	 * is higher because all customers may arrive through one proxy.
+	 */
+	private static function request_limit_reached( string $customer_account ): bool {
+		$address = class_exists( 'WC_Geolocation' ) ? (string) WC_Geolocation::get_ip_address() : '';
+		$connection = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( (string) $_SERVER['REMOTE_ADDR'] ) ) : '';
+		$limits = (array) apply_filters( 'mmgwc_initiated_request_limits', array( 'phone' => 5, 'address' => 20, 'connection' => 100 ) );
+		$subjects = array( 'phone' => $customer_account, 'address' => $address, 'connection' => $connection );
+		$counts = array();
+		foreach ( $subjects as $type => $subject ) {
+			$limit = (int) ( $limits[ $type ] ?? 0 );
+			if ( $subject === '' || $limit <= 0 ) {
+				continue;
+			}
+			$key = 'mmgwc_approval_' . $type . '_' . substr( hash_hmac( 'sha256', $subject, wp_salt( 'nonce' ) ), 0, 24 );
+			$saved = get_transient( $key );
+			$saved = is_array( $saved ) && ( time() - (int) $saved['since'] ) < self::REQUEST_WINDOW ? $saved : array( 'since' => time(), 'count' => 0 );
+			if ( (int) $saved['count'] >= $limit ) {
+				return true;
+			}
+			$saved['count']++;
+			$counts[ $key ] = $saved;
+		}
+		foreach ( $counts as $key => $saved ) {
+			set_transient( $key, $saved, self::REQUEST_WINDOW );
+		}
+		return false;
 	}
 
 	public static function activate(): void {
@@ -84,6 +123,10 @@ final class MMGWC_Initiated_Payments {
 		$existing = self::existing_request_result( $order );
 		if ( $existing !== null ) {
 			return $existing;
+		}
+
+		if ( self::request_limit_reached( $customer_account ) ) {
+			return new WP_Error( 'mmgwc_initiated_limit', 'Too many MMG app requests were sent. Wait ten minutes or choose another way to pay.' );
 		}
 
 		if ( ! self::acquire_start_lock( (int) $order->get_id() ) ) {
@@ -315,7 +358,11 @@ final class MMGWC_Initiated_Payments {
 		}
 		$payment_method_changed = $order->get_payment_method() !== 'mmg_initiated';
 		$stored_status = strtolower( trim( (string) $order->get_meta( MMGWC_META_INITIATED_STATUS ) ) );
-		if ( in_array( $stored_status, array( 'initiating', 'initiation_uncertain', 'verification_failed', 'review', 'payment_confirmed_review' ), true ) ) {
+		if ( $stored_status === 'initiating' ) {
+			// The request is still being sent. Leave its tracking record alone.
+			return self::pending_state( $order );
+		}
+		if ( in_array( $stored_status, array( 'initiation_uncertain', 'verification_failed', 'review', 'payment_confirmed_review' ), true ) ) {
 			self::unschedule_order( $order_id );
 			return self::pending_state( $order );
 		}
@@ -323,7 +370,7 @@ final class MMGWC_Initiated_Payments {
 			self::unschedule_order( $order_id );
 			return $order->is_paid()
 				? self::state( 'paid', 'This order is already paid. The MMG approval request was not completed.' )
-				: self::state( 'failed', 'The MMG payment was not completed. Return to checkout to try again.' );
+				: self::state( 'failed', 'The MMG payment was not completed. Pay again or choose another way to pay.' );
 		}
 
 		$reference = trim( (string) $order->get_meta( MMGWC_META_INITIATED_REFERENCE ) );
@@ -462,6 +509,16 @@ final class MMGWC_Initiated_Payments {
 					return self::state( 'review', 'MMG reported a payment, but the store could not verify it. Do not pay again. The store will review it.' );
 				}
 
+				if ( MMGWC_Payment_Context::is_test_payment_on_live_store( $order, $mode ) ) {
+					$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'review:sandbox_on_live' );
+					$order->update_meta_data( MMGWC_META_INITIATED_STATUS, 'failed' );
+					$order->save();
+					$order->update_status( 'failed', 'An MMG test payment was approved after the store switched to Live. No real money was received, so the order was not marked as paid.' );
+					self::release_stock( $order );
+					self::unschedule_order( $order_id );
+					return self::state( 'failed', 'That was a test payment, so the order is not paid. Pay again to complete it.' );
+				}
+
 				$transaction_id = (string) $verification['transaction_id'];
 				$order->update_meta_data( MMGWC_META_TXN_ID, $transaction_id );
 				$order->update_meta_data( MMGWC_META_PROCESSED_TXN_ID, $transaction_id );
@@ -552,9 +609,10 @@ final class MMGWC_Initiated_Payments {
 				}
 				$setting = $lookup_status === 'cancelled' ? 'status_cancelled' : 'status_failed';
 				$fallback = $lookup_status === 'cancelled' ? 'cancelled' : 'failed';
-				$order->update_status( self::safe_unpaid_status( $setting, $fallback ), 'MMG approval payment ended with status: ' . $lookup_status . '.' );
+				$order->update_status( MMGWC_Payment_Context::unpaid_status( $order, $setting, $fallback ), 'MMG approval payment ended with status: ' . $lookup_status . '.' );
+				self::release_stock( $order );
 				self::unschedule_order( $order_id );
-				return self::state( 'failed', 'The MMG payment was not completed. Return to checkout to try again.' );
+				return self::state( 'failed', 'The MMG payment was not completed. Pay again or choose another way to pay.' );
 			}
 
 			if ( $expired && $post_expiry_deadline > 0 && $now < $post_expiry_deadline ) {
@@ -579,12 +637,10 @@ final class MMGWC_Initiated_Payments {
 		$order_id = isset( $_POST['order_id'] ) ? absint( wp_unslash( $_POST['order_id'] ) ) : 0;
 		$order_key = isset( $_POST['order_key'] ) ? wc_clean( wp_unslash( (string) $_POST['order_key'] ) ) : '';
 		$order = $order_id > 0 ? wc_get_order( $order_id ) : false;
-		if ( ! $order instanceof WC_Order || $order->get_payment_method() !== 'mmg_initiated' ) {
-			wp_send_json_error( array( 'message' => 'Order not found.' ), 404 );
-		}
-		$expected_key = (string) $order->get_order_key();
+		// One answer for every case, so order numbers cannot be probed.
+		$expected_key = $order instanceof WC_Order && $order->get_payment_method() === 'mmg_initiated' ? (string) $order->get_order_key() : '';
 		if ( $order_key === '' || $expected_key === '' || ! hash_equals( $expected_key, $order_key ) ) {
-			wp_send_json_error( array( 'message' => 'Order access could not be verified.' ), 403 );
+			wp_send_json_error( array( 'message' => 'Order not found.' ), 404 );
 		}
 
 		$status = self::check_order( $order_id, true, false );
@@ -594,6 +650,7 @@ final class MMGWC_Initiated_Payments {
 		}
 		$status['retry_after_seconds'] = self::retry_delay( (int) $order->get_meta( MMGWC_META_INITIATED_ATTEMPTS ) );
 		$status['redirect'] = $order->get_checkout_order_received_url();
+		$status['pay_url'] = $status['state'] === 'failed' && $order->needs_payment() ? $order->get_checkout_payment_url() : '';
 		wp_send_json_success( $status );
 	}
 
@@ -726,13 +783,18 @@ final class MMGWC_Initiated_Payments {
 		}
 	}
 
-	private static function failed_provider_statuses(): array {
-		return array( 'failed', 'cancelled', 'declined', 'expired', 'rejected', 'reversed' );
+	/**
+	 * WooCommerce reserves stock while the order is on hold but does not return it
+	 * for a failed order. A later payment reserves it again.
+	 */
+	private static function release_stock( WC_Order $order ): void {
+		if ( $order->get_status() === 'failed' && function_exists( 'wc_maybe_increase_stock_levels' ) ) {
+			wc_maybe_increase_stock_levels( $order->get_id() );
+		}
 	}
 
-	private static function safe_unpaid_status( string $setting, string $fallback ): string {
-		$status = trim( (string) MMGWC_Settings::get( $setting, $fallback ) );
-		return MMGWC_Payment_Context::safe_unpaid_status( $status, $fallback );
+	private static function failed_provider_statuses(): array {
+		return array( 'failed', 'cancelled', 'declined', 'expired', 'rejected', 'reversed' );
 	}
 
 	private static function parse_expiry( string $value, int $now ): int {

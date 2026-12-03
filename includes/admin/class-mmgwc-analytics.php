@@ -25,7 +25,7 @@ final class MMGWC_Analytics {
 			if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 				MMGWC_Admin_UI::brandbar( 'Analytics' );
 			}
-			echo '<h1>MMG Analytics</h1><p>WooCommerce is not active.</p></div>';
+			echo '<p>WooCommerce is not active.</p></div>';
 			return;
 		}
 
@@ -41,7 +41,6 @@ final class MMGWC_Analytics {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Analytics' );
 		}
-		echo '<h1>MMG Analytics</h1>';
 		echo '<p>Quick totals for MMG Checkout orders. This reads WooCommerce orders that used the <strong>MMG Checkout</strong> gateway.</p>';
 
 		if ( ! empty( $month['truncated'] ) ) {

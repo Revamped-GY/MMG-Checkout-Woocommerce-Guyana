@@ -23,6 +23,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class MMGWC_Secure_Store {
 	public const PREFIX = 'mmgenc$v1:';
 	private const CIPHER = 'aes-256-gcm';
+	private const SAMPLE_KEY = 'put your unique phrase here';
 	private static $operation_errors = array();
 
 	private static function available(): bool {
@@ -31,9 +32,14 @@ final class MMGWC_Secure_Store {
 			&& in_array( self::CIPHER, openssl_get_cipher_methods(), true );
 	}
 
-	private static function key(): string {
+	private static function key( bool $accept_placeholder = false ): string {
 		$auth = defined( 'AUTH_KEY' ) ? (string) AUTH_KEY : '';
 		$salt = defined( 'SECURE_AUTH_SALT' ) ? (string) SECURE_AUTH_SALT : '';
+		// The sample text from wp-config-sample.php is public, so it is not a secret.
+		if ( ! $accept_placeholder ) {
+			$auth = $auth === self::SAMPLE_KEY ? '' : $auth;
+			$salt = $salt === self::SAMPLE_KEY ? '' : $salt;
+		}
 		if ( $auth === '' && $salt === '' ) {
 			// This fallback remains site-specific.
 			$auth = (string) wp_salt( 'auth' );
@@ -180,6 +186,10 @@ final class MMGWC_Secure_Store {
 		$tag = substr( $raw, 12, 16 );
 		$cipher = substr( $raw, 28 );
 		$plain = openssl_decrypt( $cipher, self::CIPHER, self::key(), OPENSSL_RAW_DATA, $iv, $tag );
+		if ( $plain === false ) {
+			// Values saved before 2.17.0 on a site that still has the sample keys.
+			$plain = openssl_decrypt( $cipher, self::CIPHER, self::key( true ), OPENSSL_RAW_DATA, $iv, $tag );
+		}
 		return is_string( $plain ) ? $plain : false;
 	}
 

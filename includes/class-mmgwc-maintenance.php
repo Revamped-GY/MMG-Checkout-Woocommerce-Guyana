@@ -7,6 +7,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class MMGWC_Maintenance {
 	public static function init(): void {
 		add_action( 'mmgwc_rotate_logs', array( __CLASS__, 'rotate_logs' ) );
+		add_action( 'mmgwc_rotate_logs', array( __CLASS__, 'delete_old_checkout_sessions' ) );
 	}
 
 	public static function activate(): void {
@@ -28,12 +29,22 @@ final class MMGWC_Maintenance {
 	}
 
 	private static function get_log_dir(): string {
+		$logging = '\\Automattic\\WooCommerce\\Utilities\\LoggingUtil';
+		if ( method_exists( $logging, 'get_log_directory' ) ) {
+			return trailingslashit( (string) $logging::get_log_directory() );
+		}
 		$upload = wp_upload_dir();
 		$basedir = isset( $upload['basedir'] ) ? (string) $upload['basedir'] : '';
 		if ( $basedir === '' ) {
 			return '';
 		}
 		return trailingslashit( $basedir ) . 'wc-logs/';
+	}
+
+	public static function delete_old_checkout_sessions(): void {
+		if ( class_exists( 'WC_Gateway_MMGWC' ) ) {
+			WC_Gateway_MMGWC::delete_old_checkout_sessions();
+		}
 	}
 
 	public static function rotate_logs(): void {
@@ -48,13 +59,8 @@ final class MMGWC_Maintenance {
 		}
 		$log_dir_real = rtrim( $log_dir_real, DIRECTORY_SEPARATOR ) . DIRECTORY_SEPARATOR;
 
-		// Keep last N days if debug enabled, otherwise keep a minimal amount.
-		$days = 2;
-		if ( class_exists( 'MMGWC_Settings' ) && MMGWC_Settings::is_debug_enabled() ) {
-			$opt = MMGWC_Settings::get( 'log_retention_days', '14' );
-			$opt = is_scalar( $opt ) ? (int) $opt : 14;
-			$days = $opt > 0 ? $opt : 14;
-		}
+		$days = MMGWC_Settings::get( 'log_retention_days', '14' );
+		$days = is_scalar( $days ) && (int) $days > 0 ? (int) $days : 14;
 
 		$cutoff = time() - ( $days * DAY_IN_SECONDS );
 		$pattern = $log_dir . '*' . MMGWC_LOG_SOURCE . '*.log';

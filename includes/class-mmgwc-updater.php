@@ -45,6 +45,9 @@ class MMGWC_Updater {
     /** @var string */
     private static $cache_key = 'mmgwc_update_info_v3';
 
+    /** @var string */
+    private static $failed_key = 'mmgwc_update_failed';
+
     /** @var int */
     private static $cache_ttl = 6 * HOUR_IN_SECONDS;
 
@@ -141,6 +144,11 @@ class MMGWC_Updater {
             }
         }
 
+        // After a failed check, wait before asking again. Each try can take seconds.
+        if ( ! $force && get_site_transient( self::$failed_key ) ) {
+            return false;
+        }
+
         $info = self::fetch_from_github();
 
         if ( ! $info && defined( 'MMGWC_UPDATE_JSON_URL' ) && MMGWC_UPDATE_JSON_URL !== '' ) {
@@ -149,6 +157,8 @@ class MMGWC_Updater {
 
         if ( $info ) {
             set_site_transient( self::$cache_key, $info, self::$cache_ttl );
+        } else {
+            set_site_transient( self::$failed_key, 1, 15 * MINUTE_IN_SECONDS );
         }
 
         return $info;
@@ -254,6 +264,10 @@ class MMGWC_Updater {
         }
         $dl_host = strtolower( (string) wp_parse_url( $download_url, PHP_URL_HOST ) );
         if ( ! self::is_allowed_download_host( $dl_host, array( 'github.com', 'objects.githubusercontent.com' ) ) ) {
+            return false;
+        }
+
+        if ( $dl_host === 'github.com' && stripos( (string) wp_parse_url( $download_url, PHP_URL_PATH ), '/' . $repo . '/releases/download/' ) !== 0 ) {
             return false;
         }
 
@@ -371,6 +385,9 @@ class MMGWC_Updater {
         }
 
         $version      = (string) $data->version;
+        if ( ! preg_match( '/^\d+\.\d+\.\d+([.\-+][A-Za-z0-9.\-]+)?$/', $version ) ) {
+            return false;
+        }
         $download_url = esc_url_raw( (string) $data->download_url );
         if ( $download_url === '' ) {
             return false;
@@ -572,8 +589,11 @@ class MMGWC_Updater {
             return $reply;
         }
 
-        $remote = self::get_remote_info( false );
         $is_plugin_update = self::is_this_plugin_update( $hook_extra );
+        $remote = self::get_remote_info( false );
+        if ( ! $remote && $is_plugin_update ) {
+            $remote = self::get_remote_info( true );
+        }
         $matches_advertised_package = is_object( $remote )
             && ! empty( $remote->download_url )
             && is_string( $package )
@@ -591,6 +611,10 @@ class MMGWC_Updater {
         }
         if ( ! is_string( $package ) || $package === '' || (string) $remote->download_url !== $package ) {
             return new WP_Error( 'mmgwc_update_package_changed', 'MMG Checkout update package did not match the verified release metadata. Update aborted.' );
+        }
+
+        if ( defined( 'MMGWC_VERSION' ) && version_compare( (string) ( $remote->version ?? '0' ), MMGWC_VERSION, '<' ) ) {
+            return new WP_Error( 'mmgwc_update_older', 'MMG Checkout update is older than the installed version. Update aborted.' );
         }
 
         $expected = isset( $remote->package_sha256 ) ? strtolower( trim( (string) $remote->package_sha256 ) ) : '';

@@ -8,6 +8,11 @@ final class MMGWC_Payment_Requests {
 	private const CAP = 'mmgwc_access_payment_requests';
 
 	public static function init(): void {
+		// These run on the store's order-pay page. A changed price must be set
+		// before WooCommerce takes the payment at priority 20.
+		add_action( 'wp', array( __CLASS__, 'refresh_prices_on_pay_page' ), 6 );
+		add_filter( 'woocommerce_available_payment_gateways', array( __CLASS__, 'filter_available_gateways' ), 20, 1 );
+
 		if ( ! is_admin() ) {
 			return;
 		}
@@ -16,12 +21,6 @@ final class MMGWC_Payment_Requests {
 		add_action( 'admin_post_mmgwc_send_payment_request', array( __CLASS__, 'handle_send_request' ) );
 
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue_assets' ) );
-
-		// Restrict payment methods on pay-for-order page for MMG payment requests.
-		add_filter( 'woocommerce_available_payment_gateways', array( __CLASS__, 'filter_available_gateways' ), 20, 1 );
-
-		// Block expired payment requests.
-		add_action( 'wp_loaded', array( __CLASS__, 'maybe_block_expired_pay_link' ), 9 );
 	}
 
 	public static function enqueue_assets( string $hook ): void {
@@ -91,7 +90,6 @@ final class MMGWC_Payment_Requests {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Payment Requests' );
 		}
-		echo '<h1>Payment Requests</h1>';
 		echo '<p>Create and send MMG payment links for invoices using WooCommerce orders. Payment is completed on MMG and confirmed back on your site.</p>';
 
 		if ( $notice === 'created' ) {
@@ -111,7 +109,7 @@ final class MMGWC_Payment_Requests {
 		$statuses = function_exists( 'wc_get_order_statuses' ) ? wc_get_order_statuses() : array();
 		echo '<form method="get" style="margin: 0 0 12px 0">';
 		echo '<input type="hidden" name="page" value="mmgwc-payment-requests" />';
-		echo '<select name="status">';
+		echo '<select name="status" aria-label="Status">';
 		echo '<option value="">All statuses</option>';
 		foreach ( $statuses as $key => $label ) {
 			$slug = str_replace( 'wc-', '', (string) $key );
@@ -207,7 +205,6 @@ final class MMGWC_Payment_Requests {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Create Payment Request' );
 		}
-		echo '<h1>Create Payment Request</h1>';
 		echo '<p>Create an invoice order and send a secure MMG payment link. The customer will pay on MMG and the order will update automatically on your site.</p>';
 
 		$notice = isset( $_GET['mmgwc_notice'] ) ? sanitize_text_field( wp_unslash( $_GET['mmgwc_notice'] ) ) : '';
@@ -243,24 +240,24 @@ final class MMGWC_Payment_Requests {
 		echo '<h2>Customer</h2>';
 		echo '<p>Select an existing customer or enter an email address.</p>';
 
-		echo '<p><label><strong>Existing customer (optional)</strong></label><br>';
-		echo '<select class="wc-customer-search" name="customer_id" data-placeholder="Search customer by email..." data-allow_clear="true" style="width: 360px;"></select>';
+		echo '<p><label for="mmgwc-pr-customer-id"><strong>Existing customer (optional)</strong></label><br>';
+		echo '<select id="mmgwc-pr-customer-id" class="wc-customer-search" name="customer_id" data-placeholder="Search customer by email..." data-allow_clear="true" style="width: 360px;"></select>';
 		echo '</p>';
 
-		echo '<p><label><strong>Customer email (required if no customer selected)</strong></label><br>';
-		echo '<input type="email" name="customer_email" class="regular-text" placeholder="customer@example.com" style="width:360px" />';
+		echo '<p><label for="mmgwc-pr-customer-email"><strong>Customer email (required if no customer selected)</strong></label><br>';
+		echo '<input id="mmgwc-pr-customer-email" type="email" name="customer_email" class="regular-text" placeholder="customer@example.com" style="width:360px" />';
 		echo '</p>';
 
 		echo '<h2>Products</h2>';
 		echo '<p>Add one or more products or variations. Prices are stored on the order at the time you create the request.</p>';
 
 		echo '<table class="widefat striped" id="mmgwc-pr-products" style="max-width:900px">';
-		echo '<thead><tr><th style="width:65%">Product</th><th style="width:15%">Qty</th><th style="width:20%"></th></tr></thead><tbody>';
+		echo '<thead><tr><th style="width:65%">Product</th><th style="width:15%">Qty</th><th style="width:20%"><span class="screen-reader-text">Remove</span></th></tr></thead><tbody>';
 
 		// Row template (one row).
 		echo '<tr class="mmgwc-pr-row">';
-		echo '<td><select class="wc-product-search" name="products[0][product_id]" data-placeholder="Search product..." data-action="woocommerce_json_search_products_and_variations" style="width:100%"></select></td>';
-		echo '<td><input type="number" min="1" step="1" name="products[0][qty]" value="1" style="width:90px" /></td>';
+		echo '<td><select class="wc-product-search" name="products[0][product_id]" aria-label="Product" data-placeholder="Search product..." data-action="woocommerce_json_search_products_and_variations" style="width:100%"></select></td>';
+		echo '<td><input type="number" min="1" step="1" name="products[0][qty]" aria-label="Quantity" value="1" style="width:90px" /></td>';
 		echo '<td><button type="button" class="button mmgwc-pr-remove">Remove</button></td>';
 		echo '</tr>';
 
@@ -271,12 +268,12 @@ final class MMGWC_Payment_Requests {
 		echo '<p>Add custom items that are not products in your store. These will appear on the invoice but will not be added to your catalogue.</p>';
 
 		echo '<table class="widefat striped" id="mmgwc-pr-custom" style="max-width:900px">';
-		echo '<thead><tr><th style="width:30%">Item</th><th style="width:45%">Description</th><th style="width:15%">Amount</th><th style="width:10%"></th></tr></thead><tbody>';
+		echo '<thead><tr><th style="width:30%">Item</th><th style="width:45%">Description</th><th style="width:15%">Amount</th><th style="width:10%"><span class="screen-reader-text">Remove</span></th></tr></thead><tbody>';
 
 		echo '<tr class="mmgwc-pr-custom-row">';
-		echo '<td><input type="text" name="custom_items[0][name]" placeholder="Service fee" style="width:100%" /></td>';
-		echo '<td><input type="text" name="custom_items[0][desc]" placeholder="Optional description" style="width:100%" /></td>';
-		echo '<td><input type="number" step="0.01" min="0" name="custom_items[0][amount]" placeholder="0.00" style="width:120px" /></td>';
+		echo '<td><input type="text" name="custom_items[0][name]" aria-label="Item" placeholder="Service fee" style="width:100%" /></td>';
+		echo '<td><input type="text" name="custom_items[0][desc]" aria-label="Description" placeholder="Optional description" style="width:100%" /></td>';
+		echo '<td><input type="number" step="0.01" min="0" name="custom_items[0][amount]" aria-label="Amount" placeholder="0.00" style="width:120px" /></td>';
 		echo '<td><button type="button" class="button mmgwc-pr-remove-custom">Remove</button></td>';
 		echo '</tr>';
 
@@ -284,20 +281,20 @@ final class MMGWC_Payment_Requests {
 		echo '<p><button type="button" class="button" id="mmgwc-pr-add-custom">Add custom item</button></p>';
 
 		echo '<h2>Options</h2>';
-		echo '<p><label><strong>Expiry date (optional)</strong></label><br>';
-		echo '<input type="date" name="expires_date" /></p>';
+		echo '<p><label for="mmgwc-pr-expires-date"><strong>Expiry date (optional)</strong></label><br>';
+		echo '<input id="mmgwc-pr-expires-date" type="date" name="expires_date" /></p>';
 
-		echo '<p><label><strong>Customer note (optional)</strong></label><br>';
-		echo '<textarea name="customer_note" rows="3" style="width:520px;max-width:100%"></textarea></p>';
+		echo '<p><label for="mmgwc-pr-customer-note"><strong>Customer note (optional)</strong></label><br>';
+		echo '<textarea id="mmgwc-pr-customer-note" name="customer_note" rows="3" style="width:520px;max-width:100%"></textarea></p>';
 
-		echo '<p><label><strong>Internal admin note (optional)</strong></label><br>';
-		echo '<textarea name="admin_note" rows="2" style="width:520px;max-width:100%"></textarea></p>';
+		echo '<p><label for="mmgwc-pr-admin-note"><strong>Internal admin note (optional)</strong></label><br>';
+		echo '<textarea id="mmgwc-pr-admin-note" name="admin_note" rows="2" style="width:520px;max-width:100%"></textarea></p>';
 
 		echo '<p><label><strong>Lock prices</strong></label><br>';
 		echo '<label><input type="checkbox" name="lock_prices" value="yes" checked /> Lock product prices on this invoice (recommended)</label></p>';
 
-		echo '<p><label><strong>Shipping amount (optional)</strong></label><br>';
-		echo '<input type="number" step="0.01" min="0" name="shipping_amount" placeholder="0.00" style="width:120px" />';
+		echo '<p><label for="mmgwc-pr-shipping-amount"><strong>Shipping amount (optional)</strong></label><br>';
+		echo '<input id="mmgwc-pr-shipping-amount" type="number" step="0.01" min="0" name="shipping_amount" placeholder="0.00" style="width:120px" />';
 		echo ' <span class="description">Adds a fixed shipping line to this invoice order.</span></p>';
 
 		echo '<p><button class="button button-primary">Create payment request</button> ';
@@ -541,7 +538,7 @@ final class MMGWC_Payment_Requests {
 		if ( (string) $order->get_meta( MMGWC_META_PAYMENT_REQUEST ) !== 'yes' ) {
 			return false;
 		}
-		if ( (string) $order->get_payment_method() !== 'mmg_checkout' ) {
+		if ( ! in_array( (string) $order->get_payment_method(), array( 'mmg_checkout', 'mmg_initiated' ), true ) ) {
 			return false;
 		}
 		if ( ! $require_payable ) {
@@ -555,7 +552,17 @@ final class MMGWC_Payment_Requests {
 		return $expires_at <= 0 || time() <= $expires_at;
 	}
 
-	
+	/**
+	 * "Lock prices" off: use today's product prices the first time the customer
+	 * opens the link.
+	 */
+	public static function refresh_prices_on_pay_page(): void {
+		$order = MMGWC_Payment_Context::pay_page_order();
+		if ( $order && (string) $order->get_meta( MMGWC_META_PAYMENT_REQUEST ) === 'yes' ) {
+			self::maybe_refresh_prices_on_pay_page( $order );
+		}
+	}
+
 	private static function maybe_refresh_prices_on_pay_page( WC_Order $order ): void {
 		$lock = (string) $order->get_meta( MMGWC_META_PR_LOCK_PRICES );
 		if ( $lock !== 'no' ) {
@@ -565,7 +572,7 @@ final class MMGWC_Payment_Requests {
 			return;
 		}
 		$refreshed = (string) $order->get_meta( '_mmg_payment_request_prices_refreshed_at' );
-		if ( $refreshed !== '' ) {
+		if ( $refreshed !== '' || (string) $order->get_meta( MMGWC_META_MERCHANT_TXN_ID ) !== '' ) {
 			return;
 		}
 
@@ -578,11 +585,10 @@ final class MMGWC_Payment_Requests {
 				continue;
 			}
 			$qty = max( 1, (int) $item->get_quantity() );
-			$price = (float) $product->get_price();
-			if ( $price <= 0 ) {
+			if ( (float) $product->get_price() <= 0 ) {
 				continue;
 			}
-			$line_total = $price * $qty;
+			$line_total = (float) wc_get_price_excluding_tax( $product, array( 'qty' => $qty, 'order' => $order ) );
 			$item->set_subtotal( $line_total );
 			$item->set_total( $line_total );
 			$item->save();
@@ -593,7 +599,10 @@ final class MMGWC_Payment_Requests {
 		$order->save();
 	}
 
-public static function filter_available_gateways( $gateways ) {
+	public static function filter_available_gateways( $gateways ) {
+		if ( ! is_array( $gateways ) ) {
+			return $gateways;
+		}
 		if ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url( 'order-pay' ) ) {
 			return $gateways;
 		}
@@ -612,53 +621,6 @@ public static function filter_available_gateways( $gateways ) {
 			return $gateways;
 		}
 
-		// Only allow MMG Checkout for payment requests.
-		if ( isset( $gateways['mmg_checkout'] ) ) {
-			return array( 'mmg_checkout' => $gateways['mmg_checkout'] );
-		}
-
-		return $gateways;
-	}
-
-	public static function maybe_block_expired_pay_link(): void {
-		if ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url( 'order-pay' ) ) {
-			return;
-		}
-
-		$order_id = absint( get_query_var( 'order-pay' ) );
-		if ( ! $order_id ) {
-			return;
-		}
-
-		$order = wc_get_order( $order_id );
-		if ( ! $order ) {
-			return;
-		}
-
-		if ( (string) $order->get_meta( MMGWC_META_PAYMENT_REQUEST ) !== 'yes' ) {
-			return;
-		}
-
-		self::maybe_refresh_prices_on_pay_page( $order );
-
-		$expires_at = (int) $order->get_meta( MMGWC_META_PR_EXPIRES_AT );
-		if ( ! $expires_at ) {
-			return;
-		}
-
-		if ( time() <= $expires_at ) {
-			return;
-		}
-
-		if ( ! in_array( $order->get_status(), array( 'pending', 'failed' ), true ) ) {
-			return;
-		}
-
-		if ( function_exists( 'wc_add_notice' ) ) {
-			wc_add_notice( 'Invoice expired, contact the store.', 'error' );
-		}
-
-		wp_safe_redirect( home_url( '/' ) );
-		exit;
+		return array_intersect_key( $gateways, array( 'mmg_checkout' => true, 'mmg_initiated' => true ) );
 	}
 }

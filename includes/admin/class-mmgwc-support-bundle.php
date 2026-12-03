@@ -26,7 +26,6 @@ final class MMGWC_Support_Bundle {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Support Bundle' );
 		}
-		echo '<h1>MMG Checkout Support Bundle</h1>';
 		echo '<p>Generate a zipped support bundle you can share with Revamped GY support. Sensitive values are redacted automatically.</p>';
 
 		echo '<form method="post" action="' . esc_url( $download_url ) . '">';
@@ -84,6 +83,13 @@ final class MMGWC_Support_Bundle {
 		}
 		$tmp = rtrim( $sys_tmp, '/\\' ) . DIRECTORY_SEPARATOR . $filename;
 
+		// Also runs when the download is cancelled part-way.
+		register_shutdown_function( static function () use ( $tmp ) {
+			if ( is_file( $tmp ) ) {
+				@unlink( $tmp );
+			}
+		} );
+
 		$zip = new ZipArchive();
 		$opened = $zip->open( $tmp, ZipArchive::CREATE | ZipArchive::OVERWRITE );
 		if ( true !== $opened ) {
@@ -137,8 +143,6 @@ final class MMGWC_Support_Bundle {
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		readfile( $tmp );
-
-		@unlink( $tmp );
 		exit;
 	}
 
@@ -374,22 +378,31 @@ final class MMGWC_Support_Bundle {
 	}
 
 	private static function redact_text( string $text ): string {
-		$secret_key = '(?:token|access[-_]?token|refresh[-_]?token|api[-_]?key|x[-_]api[-_]?key|secret[-_]?key|client[-_]?secret|password|api[-_]?password|(?:x[-_])?wss[-_]?(?:token|mkey|msecret)|private[-_]?key|public[-_]?key|authorization)';
+		$secret_key = '(?:token|access[-_]?token|refresh[-_]?token|api[-_]?key|x[-_]api[-_]?key|secret[-_]?key|client[-_]?secret|secret|password|api[-_]?password|(?:x[-_])?wss[-_]?(?:token|mkey|msecret)|private[-_]?key|public[-_]?key|authorization)';
 
-		// URLs and path-style callback tokens can appear in older log entries.
-		$text = preg_replace( '/([?&]' . $secret_key . '=)[^&\s]+/i', '$1[redacted]', $text ) ?? $text;
-		$text = preg_replace( '/mmg-checkout\/[A-Za-z0-9\-_\.]+/', 'mmg-checkout/[redacted]', $text ) ?? $text;
-
-		// Header lines, including values with an authentication scheme.
-		$text = preg_replace( '/(Authorization\s*[:=]\s*)(?:(?:Bearer|Basic)\s+)?[^\s,;\"\']+/i', '$1[redacted]', $text ) ?? $text;
-
-		// JSON, PHP-style and plain key/value log formats. Quoted values are
-		// handled first so a secret containing spaces is removed in full.
-		$text = preg_replace( '/([\"\']?' . $secret_key . '[\"\']?\s*[:=]\s*)([\"\'])(.*?)\2/i', '$1$2[redacted]$2', $text ) ?? $text;
-		$text = preg_replace( '/(' . $secret_key . '\s*[:=]\s*)[^\s,;\"\']+/i', '$1[redacted]', $text ) ?? $text;
-
-		// Key material may be logged across several lines.
-		$text = preg_replace( '/-----BEGIN [^-]+-----[\s\S]+?-----END [^-]+-----/', '[redacted-pem]', $text ) ?? $text;
+		$patterns = array(
+			// Key material may be logged across several lines. This runs first because the
+			// rules below would remove the marker that it looks for.
+			'/-----BEGIN [^-]+-----[^-]*+(?:-(?!----END )[^-]*+)*+(?:-----END [^-]+-----|$)/' => '[redacted-pem]',
+			// URLs and path-style callback tokens can appear in older log entries.
+			'/([?&]' . $secret_key . '=)[^&\s]+/i' => '$1[redacted]',
+			'/mmg-checkout\/[A-Za-z0-9\-_\.]+/' => 'mmg-checkout/[redacted]',
+			// Header lines, including values with an authentication scheme.
+			'/(Authorization\s*[:=]\s*)(?:(?:Bearer|Basic)\s+)?[^\s,;\"\']+/i' => '$1[redacted]',
+			// JSON, PHP-style and plain key/value log formats. Quoted values are
+			// handled first so a secret containing spaces is removed in full, also
+			// when the log line was cut before the closing quote. The
+			// possessive repeats keep very long values within PCRE's limits.
+			'/(\\\\"' . $secret_key . '\\\\"\s*:\s*\\\\")(?:[^\\\\\r\n]|\\\\(?!"))*+/i' => '$1[redacted]',
+			'/([\"\']?' . $secret_key . '[\"\']?\s*[:=]\s*)([\"\'])(?:\\\\.|(?!\2)[^\\\\\r\n])*+(?:\2|\\\\?(?=[\r\n]|$))/i' => '$1$2[redacted]$2',
+			'/(' . $secret_key . '\s*[:=]\s*)[^\s,;\"\']+/i' => '$1[redacted]',
+		);
+		foreach ( $patterns as $pattern => $replacement ) {
+			$text = preg_replace( $pattern, $replacement, $text );
+			if ( ! is_string( $text ) ) {
+				return '[This text was left out because its secrets could not be removed.]';
+			}
+		}
 
 		return $text;
 	}

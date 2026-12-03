@@ -6,6 +6,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class MMGWC_Callback {
 
+	// An encrypted response is one RSA block: 683 characters with a 4096-bit key.
+	private const MAX_TOKEN_LENGTH = 4096;
+
 	private static $handled = false;
 
 	public static function init() {
@@ -70,6 +73,7 @@ final class MMGWC_Callback {
 
 		nocache_headers();
 		@header( 'X-Robots-Tag: noindex, nofollow', true );
+		@header( 'Referrer-Policy: no-referrer', true );
 
 		// MMG may return token via GET or POST, and some setups append it as a path segment.
 		$token = '';
@@ -108,8 +112,14 @@ final class MMGWC_Callback {
 		}
 
 		if ( $token === '' ) {
-			MMGWC_Logger::warning( 'MMG callback hit with no token' );
+			MMGWC_Logger::warning_once_a_minute( 'MMG callback hit with no token' );
 			self::render_error( 'No payment token was found in the return request.', 400 );
+			return;
+		}
+
+		if ( strlen( $token ) > self::MAX_TOKEN_LENGTH ) {
+			MMGWC_Logger::warning_once_a_minute( 'MMG callback: token too long' );
+			self::render_error( 'We could not read the MMG response.', 400 );
 			return;
 		}
 
@@ -137,7 +147,7 @@ final class MMGWC_Callback {
 		try {
 			$response = $gateway->decrypt_mmg_response( $token );
 		} catch ( Throwable $e ) {
-			MMGWC_Logger::error( 'MMG callback: decrypt failed' );
+			MMGWC_Logger::warning_once_a_minute( 'MMG callback: decrypt failed' );
 			self::render_error( 'We could not read the MMG response.', 400 );
 			return;
 		}

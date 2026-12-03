@@ -44,7 +44,6 @@ final class MMGWC_Exports {
 		if ( class_exists( 'MMGWC_Admin_UI' ) ) {
 			MMGWC_Admin_UI::brandbar( 'Exports' );
 		}
-		echo '<h1>MMG Checkout Exports</h1>';
 		echo '<p>Download CSV exports for MMG Checkout orders for accounting and reconciliation.</p>';
 
 		echo '<form method="get" action="' . esc_url( admin_url( 'admin.php' ) ) . '" style="margin-bottom:16px;">';
@@ -117,8 +116,8 @@ final class MMGWC_Exports {
 	 */
 	private static function csv_safe( $value ): string {
 		$v = is_scalar( $value ) || $value === null ? (string) $value : wp_json_encode( $value );
-		if ( $v === '' ) {
-			return '';
+		if ( $v === '' || is_numeric( $v ) ) {
+			return $v;
 		}
 		$first = $v[0];
 		if ( $first === '=' || $first === '+' || $first === '-' || $first === '@' || $first === "\t" || $first === "\r" || $first === "\n" ) {
@@ -129,8 +128,8 @@ final class MMGWC_Exports {
 
 	private static function csv_row( $handle, array $row ): void {
 		$safe = array_map( array( __CLASS__, 'csv_safe' ), $row );
-		// PHP 8.4 deprecates leaving out the escape character.
-		fputcsv( $handle, $safe, ',', '"', '\\' );
+		// No escape character: spreadsheets read \" as the end of a cell.
+		fputcsv( $handle, $safe, ',', '"', '' );
 	}
 
 	private static function order_matches_customer( WC_Order $order, int $customer_id, string $customer_email ): bool {

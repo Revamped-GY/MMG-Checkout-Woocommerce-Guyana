@@ -360,6 +360,9 @@ final class MMGWC_Logger {
 	public static function warning( string $message, array $context = array() ): void {}
 }
 
+function wp_salt( string $scheme = 'auth' ): string { return 'test-salt'; }
+function get_transient( string $key ) { global $test_options; return $test_options[ 't_' . $key ] ?? false; }
+function set_transient( string $key, $value, int $ttl = 0 ): bool { global $test_options; $test_options[ 't_' . $key ] = $value; return true; }
 function is_wp_error( $value ): bool {
 	return $value instanceof WP_Error;
 }
@@ -519,14 +522,24 @@ initiated_start_check( $order->get_status() === 'on-hold' && $order->get_meta( M
 $order = new_initiated_start_order();
 MMGWC_API::$initiate_result = new WP_Error(
 	'mmgwc_initiated_account_locked',
-	'The store\'s MMG Initiated API account is locked. No request was sent to the app. Choose MMG hosted checkout or another payment method.'
+	'This store cannot send MMG app requests at the moment, so nothing was sent to your phone. Choose another way to pay.'
 );
 $locked_outcome = invoke_initiated_start( $order );
 $locked_result = $locked_outcome['result'];
 initiated_start_check( is_wp_error( $locked_result ) && $locked_result->get_error_code() === 'mmgwc_initiated_not_sent', 'A locked merchant API account is a definite not-sent result.' );
-initiated_start_check( strpos( $locked_result->get_error_message(), 'account is locked' ) !== false, 'Checkout explains that the store API account is locked.' );
+initiated_start_check( strpos( $locked_result->get_error_message(), 'Choose another way to pay' ) !== false, 'Checkout tells the shopper that nothing was sent and to pay another way.' );
 initiated_start_check( $order->get_status() === 'pending' && $order->get_meta( MMGWC_META_INITIATED_STATUS ) === 'not_sent', 'A locked account restores a retryable unpaid order.' );
 initiated_start_check( $order->get_meta( MMGWC_META_INITIATED_CORRELATION ) === '', 'A locked account clears the unsent request correlation.' );
+
+$order = new_initiated_start_order();
+MMGWC_API::$initiate_result = new WP_Error( 'mmgwc_initiated_rejected', 'MMG rejected the approval request.' );
+for ( $attempt = 0; $attempt < 5; $attempt++ ) {
+	invoke_initiated_start( $order );
+}
+$limited = invoke_initiated_start( $order )['result'];
+initiated_start_check( is_wp_error( $limited ) && $limited->get_error_code() === 'mmgwc_initiated_limit', 'The sixth request to one phone within ten minutes is refused.' );
+initiated_start_check( MMGWC_API::$initiate_calls === 5, 'A refused request is not sent to MMG.' );
+initiated_start_check( strpos( serialize( $test_options ), '6983238' ) === false, 'The phone number is not stored with the counter.' );
 
 $order = new_initiated_start_order();
 MMGWC_API::$initiate_result = new WP_Error( 'mmgwc_initiated_transport_uncertain', 'The connection ended without a final response.' );
