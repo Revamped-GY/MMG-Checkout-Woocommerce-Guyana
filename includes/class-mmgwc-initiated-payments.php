@@ -370,7 +370,7 @@ final class MMGWC_Initiated_Payments {
 			self::unschedule_order( $order_id );
 			return $order->is_paid()
 				? self::state( 'paid', 'This order is already paid. The MMG approval request was not completed.' )
-				: self::state( 'failed', 'The MMG payment was not completed. Return to checkout to try again.' );
+				: self::state( 'failed', 'The MMG payment was not completed. Pay again or choose another way to pay.' );
 		}
 
 		$reference = trim( (string) $order->get_meta( MMGWC_META_INITIATED_REFERENCE ) );
@@ -514,8 +514,9 @@ final class MMGWC_Initiated_Payments {
 					$order->update_meta_data( MMGWC_META_INITIATED_STATUS, 'failed' );
 					$order->save();
 					$order->update_status( 'failed', 'An MMG test payment was approved after the store switched to Live. No real money was received, so the order was not marked as paid.' );
+					self::release_stock( $order );
 					self::unschedule_order( $order_id );
-					return self::state( 'failed', 'That was a test payment, so the order is not paid. Return to checkout to pay.' );
+					return self::state( 'failed', 'That was a test payment, so the order is not paid. Pay again to complete it.' );
 				}
 
 				$transaction_id = (string) $verification['transaction_id'];
@@ -609,8 +610,9 @@ final class MMGWC_Initiated_Payments {
 				$setting = $lookup_status === 'cancelled' ? 'status_cancelled' : 'status_failed';
 				$fallback = $lookup_status === 'cancelled' ? 'cancelled' : 'failed';
 				$order->update_status( MMGWC_Payment_Context::unpaid_status( $order, $setting, $fallback ), 'MMG approval payment ended with status: ' . $lookup_status . '.' );
+				self::release_stock( $order );
 				self::unschedule_order( $order_id );
-				return self::state( 'failed', 'The MMG payment was not completed. Return to checkout to try again.' );
+				return self::state( 'failed', 'The MMG payment was not completed. Pay again or choose another way to pay.' );
 			}
 
 			if ( $expired && $post_expiry_deadline > 0 && $now < $post_expiry_deadline ) {
@@ -648,6 +650,7 @@ final class MMGWC_Initiated_Payments {
 		}
 		$status['retry_after_seconds'] = self::retry_delay( (int) $order->get_meta( MMGWC_META_INITIATED_ATTEMPTS ) );
 		$status['redirect'] = $order->get_checkout_order_received_url();
+		$status['pay_url'] = $status['state'] === 'failed' && $order->needs_payment() ? $order->get_checkout_payment_url() : '';
 		wp_send_json_success( $status );
 	}
 
@@ -777,6 +780,16 @@ final class MMGWC_Initiated_Payments {
 			$order->update_status( 'on-hold', $note );
 		} else {
 			$order->add_order_note( $note );
+		}
+	}
+
+	/**
+	 * WooCommerce reserves stock while the order is on hold but does not return it
+	 * for a failed order. A later payment reserves it again.
+	 */
+	private static function release_stock( WC_Order $order ): void {
+		if ( $order->get_status() === 'failed' && function_exists( 'wc_maybe_increase_stock_levels' ) ) {
+			wc_maybe_increase_stock_levels( $order->get_id() );
 		}
 	}
 

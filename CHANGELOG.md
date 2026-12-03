@@ -29,7 +29,8 @@ All notable changes to MMG Checkout for WooCommerce are recorded here. The forma
 - The Logs page finds the log file on current WooCommerce versions without a deprecation notice.
 - An expired payment request or renewal link no longer takes payment, and payment requests accept MMG only. With **Lock prices** off, the customer sees current prices the first time the link is opened. These options existed before but did not take effect on the store.
 - A cancelled payment no longer closes a QR link, a payment request, a renewal link or an order created by staff.
-- After such a payment the customer returns to a page with a payment button. A storefront customer returns to the checkout with the cart.
+- After such a payment the customer returns to a page with a payment button. A customer who still has the cart returns to the checkout.
+- A cancelled or failed app approval shows a **Pay again** button and returns the reserved stock.
 - A QR link that a signed-in customer opened without paying works for the next person.
 - Checkout keeps working with the last good exchange rate for up to seven days when the rate feed is down.
 - Logs are kept for the number of days chosen in Settings, also when detailed logs are off.

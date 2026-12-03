@@ -124,14 +124,17 @@ final class MMGWC_Payment_Context {
 
 	/**
 	 * The status of an order after MMG reports a cancelled, failed or timed-out
-	 * payment. A storefront customer still has the cart. Every other order (payment
-	 * request, renewal, QR link, staff order) only has its link, so it stays payable.
+	 * payment. An order from a link or from staff stays payable. A storefront order
+	 * is only cancelled while the customer still has the cart to order again.
 	 */
 	public static function unpaid_status( WC_Order $order, string $setting, string $fallback ): string {
 		if ( ! in_array( (string) $order->get_created_via(), array( 'checkout', 'store-api' ), true ) ) {
 			return 'failed';
 		}
-		return self::safe_unpaid_status( MMGWC_Settings::get( $setting, $fallback ), $fallback );
+		$status = self::safe_unpaid_status( MMGWC_Settings::get( $setting, $fallback ), $fallback );
+		$cart = function_exists( 'WC' ) && isset( WC()->cart ) ? WC()->cart : null;
+		$can_order_again = is_object( $cart ) && ! $cart->is_empty() && $order->get_status() !== 'failed' && $order->get_payment_method() !== 'mmg_initiated';
+		return $status === 'cancelled' && ! $can_order_again ? 'failed' : $status;
 	}
 
 	/**

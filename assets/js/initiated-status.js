@@ -92,6 +92,13 @@
 				}, 900 );
 			} else if ( [ 'failed', 'expired', 'review', 'invalid' ].includes( payload.data.state ) ) {
 				stop();
+				if ( payload.data.pay_url ) {
+					const link = document.createElement( 'a' );
+					link.className = 'button';
+					link.href = payload.data.pay_url;
+					link.textContent = 'Pay again';
+					root.append( link );
+				}
 			}
 		} catch ( error ) {
 			nextDelay = Math.min( 60000, nextDelay * 2 );
