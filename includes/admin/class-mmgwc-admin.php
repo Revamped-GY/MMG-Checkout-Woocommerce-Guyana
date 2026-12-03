@@ -697,7 +697,7 @@ final class MMGWC_Admin {
 		}
 		$mode = MMGWC_Settings::get_mode();
 		$notices = array(
-			'enabled' => array( 'Customers cannot see MMG at checkout.', 'problems' ),
+			'enabled' => array( 'Customers cannot pay with MMG.', 'problems' ),
 			'initiated_enabled' => array( 'Customers cannot use MMG app approval.', 'approval_problems' ),
 		);
 		foreach ( $notices as $setting => $notice ) {
@@ -706,7 +706,10 @@ final class MMGWC_Admin {
 				continue;
 			}
 			echo '<div class="notice notice-error"><p><strong>' . esc_html( $notice[0] ) . '</strong> ' . esc_html( implode( ' ', array_column( $problems, 'text' ) ) );
-			echo ' <a href="' . esc_url( MMGWC_Settings_Page::url( $problems[0]['section'] ) ) . '">Open MMG settings</a></p></div>';
+			if ( MMGWC_Features::user_can( 'settings' ) ) {
+				echo ' <a href="' . esc_url( MMGWC_Settings_Page::url( $problems[0]['section'] ) ) . '">Open MMG settings</a>';
+			}
+			echo '</p></div>';
 		}
 	}
 

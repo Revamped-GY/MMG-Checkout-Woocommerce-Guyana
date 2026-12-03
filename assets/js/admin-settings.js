@@ -241,6 +241,8 @@
     Object.keys(now).forEach(function (key) {
       if (keep.indexOf(key) === -1) {
         saved[key] = now[key];
+      } else {
+        saved[key] = key in state.values ? state.values[key].replace(/\r\n/g, '\n') : '';
       }
     });
     form.querySelector('[data-mmgwc-status]').innerHTML = state.statusHtml;
@@ -358,15 +360,14 @@
       box.classList.add('is-busy');
       message.classList.remove('is-error');
       message.textContent = 'Reading ' + file.name;
-      var edited = changedKeys().filter(function (key) {
-        return key.indexOf(box.dataset.import + '_') !== 0;
-      });
       post(data).then(function (body) {
         box.classList.remove('is-busy');
         message.classList.toggle('is-error', !body.success);
         message.textContent = (body.data && body.data.message) || 'The file could not be imported.';
         if (body.success) {
-          applyState(body.data.state, edited);
+          applyState(body.data.state, changedKeys().filter(function (key) {
+            return body.data.fields.indexOf(key) === -1;
+          }));
         }
       }).catch(function (error) {
         box.classList.remove('is-busy');

@@ -11,12 +11,16 @@ fi
 
 version=$(sed -nE 's/^ \* Version: *//p' mmg-checkout-woocommerce.php)
 tag="v${version}"
+if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+	echo "Version $version must have three parts, such as 2.17.0."
+	exit 1
+fi
 if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
 	echo "$tag already exists. Raise the version first."
 	exit 1
 fi
 
-bash bin/test.sh
+bash bin/test.sh --all
 bash bin/build.sh
 
 name="mmg-checkout-woocommerce-v${version}.zip"

@@ -39,6 +39,7 @@ final class MMGWC_Importer {
 		if ( empty( $_FILES['mmgwc_zip']['tmp_name'] ) ) {
 			wp_send_json_error( array( 'message' => 'Choose the ZIP file you received from MMG. Files over ' . size_format( self::MAX_ZIP_BYTES ) . ' are not accepted.' ), 400 );
 		}
+		$before = MMGWC_Settings::get_all();
 		try {
 			self::import_files_for_mode( $mode );
 		} catch ( Exception $e ) {
@@ -49,6 +50,7 @@ final class MMGWC_Importer {
 		wp_send_json_success(
 			array(
 				'message' => ( $mode === 'live' ? 'Live' : 'Test' ) . ' account details imported.',
+				'fields'  => array_keys( array_diff_assoc( MMGWC_Settings::get_all(), $before ) ),
 				'state'   => MMGWC_Settings_Page::state(),
 			)
 		);

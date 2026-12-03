@@ -12,9 +12,12 @@ vendor/
 .env.*
 wp-config.php
 setup.cfg
+auth.json
+docs/
 keys/
 *.pem
 *.key
+*.crt
 *.p12
 *.pfx
 *.postman_environment.json
@@ -31,3 +34,4 @@ keys/
 Thumbs.db
 *.swp
 *~
+*.bak

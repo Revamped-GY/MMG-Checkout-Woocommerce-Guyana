@@ -40,7 +40,7 @@ final class WC_Gateway_MMGWC_Initiated extends WC_Payment_Gateway {
 	}
 
 	public function get_icon() {
-		$icon = $this->icon ? '<img class="mmgwc-gateway-icon" src="' . esc_url( $this->icon ) . '" alt="" width="20" height="20">' : '';
+		$icon = $this->icon ? '<img class="mmgwc-gateway-icon" src="' . esc_url( WC_HTTPS::force_https_url( $this->icon ) ) . '" alt="" width="20" height="20">' : '';
 		return apply_filters( 'woocommerce_gateway_icon', $icon, $this->id );
 	}
 

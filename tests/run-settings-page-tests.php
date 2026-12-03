@@ -129,6 +129,9 @@ settings_check( ! isset( stored()['unknown_field'] ) && ! isset( stored()['live_
 save_fields( array( 'live_client_id' => 'typed' ) );
 settings_check( ! isset( stored()['live_client_id'] ), 'A value set in wp-config.php cannot be overwritten.' );
 
+save_fields( array( 'live_merchant_name' => 'Smith &amp; Sons' ) );
+settings_check( stored()['live_merchant_name'] === 'Smith & Sons', 'An ampersand is stored as typed.' );
+
 save_fields( array( 'live_secret_key' => '' ) );
 settings_check( MMGWC_Settings::get( 'live_secret_key' ) === 'first-secret', 'A blank secret keeps the stored one.' );
 save_fields( array( 'live_secret_key' => 'second-secret' ) );
@@ -144,7 +147,7 @@ $bad = array(
 	'live_checkout_url' => 'https://mmgpg.mymmg.gy.example.com/pay',
 	'sandbox_checkout_url' => 'http://mmgpg.mmgtest.net/mmg-pg/web/payments',
 	'live_api_mwallet_base_url' => 'https://example.com',
-	'live_public_key' => 'not a key',
+	'live_public_key' => 'file:///etc/hostname',
 	'live_private_key' => "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----",
 	'mode' => 'demo',
 	'status_cancelled' => 'completed',

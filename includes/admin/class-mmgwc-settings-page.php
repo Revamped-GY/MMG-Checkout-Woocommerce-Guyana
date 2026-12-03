@@ -130,10 +130,13 @@ final class MMGWC_Settings_Page {
 				continue;
 			}
 			$value = is_string( $value ) ? trim( $value ) : '';
+			if ( ! self::is_secret( $key ) ) {
+				$value = self::plain_ampersands( $value );
+			}
 			if ( $value === '' && ! empty( $field['default'] ) && in_array( $field['type'], array( 'text', 'select' ), true ) ) {
 				$value = (string) $field['default'];
 			}
-			$error = self::field_error( $key, $field, $value );
+			$error = self::field_error( $key, $field, $value, self::value( $gateway, $key ) );
 			if ( $error !== '' ) {
 				$errors[ $key ] = $error;
 				continue;
@@ -152,8 +155,8 @@ final class MMGWC_Settings_Page {
 		return array( 'errors' => $errors );
 	}
 
-	private static function field_error( string $key, array $field, string $value ): string {
-		if ( ( $field['type'] ?? '' ) === 'select' && ! array_key_exists( $value, $field['options'] ) ) {
+	private static function field_error( string $key, array $field, string $value, string $current ): string {
+		if ( ( $field['type'] ?? '' ) === 'select' && $value !== $current && ! array_key_exists( $value, $field['options'] ) ) {
 			return 'Choose one of the listed options.';
 		}
 		// A blank secret keeps the stored one, so there is nothing to check.
@@ -183,6 +186,10 @@ final class MMGWC_Settings_Page {
 		// Pasted storage text is refused by the secure store with its own message.
 		if ( $private && MMGWC_Secure_Store::is_encrypted( $pem ) ) {
 			return true;
+		}
+		// OpenSSL would read a file:// value from the server.
+		if ( strpos( trim( $pem ), '-----BEGIN ' ) !== 0 ) {
+			return false;
 		}
 		if ( ! function_exists( 'openssl_pkey_get_private' ) ) {
 			return true;
@@ -225,7 +232,15 @@ final class MMGWC_Settings_Page {
 		if ( $key === 'debug' ) {
 			return MMGWC_Settings::is_debug_enabled() ? 'yes' : 'no';
 		}
-		return (string) $gateway->get_option( $key, $gateway->form_fields[ $key ]['default'] ?? '' );
+		return self::plain_ampersands( (string) $gateway->get_option( $key, $gateway->form_fields[ $key ]['default'] ?? '' ) );
+	}
+
+	/**
+	 * WooCommerce stores "&" in text fields as "&amp;", which MMG and the page
+	 * would then show as typed.
+	 */
+	private static function plain_ampersands( string $value ): string {
+		return str_replace( '&amp;', '&', $value );
 	}
 
 	/**
@@ -367,7 +382,7 @@ final class MMGWC_Settings_Page {
 		} elseif ( ! empty( $problems ) ) {
 			$tone = 'warning';
 			$title = 'MMG is on but not ready';
-			$text = 'Customers cannot see MMG at checkout until this is fixed:';
+			$text = 'Customers cannot pay with MMG until this is fixed:';
 		} elseif ( $mode === 'live' ) {
 			$tone = 'live';
 			$title = 'Taking live payments';
@@ -432,11 +447,12 @@ final class MMGWC_Settings_Page {
 	}
 
 	private static function panel_account( WC_Payment_Gateway $gateway, string $mode ): void {
-		echo '<p class="mmgwc-lead">MMG sends a ZIP file for your Test account and another for your Live account. Upload it here and the details fill themselves in.</p>';
+		$can_import = MMGWC_Importer::user_can_import();
+		echo '<p class="mmgwc-lead">MMG sends a ZIP file for your Test account and another for your Live account. ' . ( $can_import ? 'Upload it here and the details fill themselves in.' : 'Copy the details from it.' ) . '</p>';
 		self::mode_tabs( 'account', $mode );
 		foreach ( array( 'live', 'sandbox' ) as $account ) {
 			self::open_mode_pane( 'account', $account, $mode );
-			if ( MMGWC_Importer::user_can_import() ) {
+			if ( $can_import ) {
 				$label = $account === 'live' ? 'Upload the Live ZIP file' : 'Upload the Test (UAT) ZIP file';
 				echo '<div class="mmgwc-group mmgwc-upload" data-import="' . esc_attr( $account ) . '" data-nonce="' . esc_attr( wp_create_nonce( 'mmgwc_import_files' ) ) . '">';
 				echo '<input type="file" accept=".zip,application/zip" id="mmgwc-zip-' . esc_attr( $account ) . '">';
@@ -561,7 +577,11 @@ final class MMGWC_Settings_Page {
 			echo '<textarea id="' . esc_attr( $id ) . '" name="' . esc_attr( $id ) . '" rows="' . ( $pem ? 5 : 3 ) . '"' . ( $pem ? ' class="code" spellcheck="false" autocomplete="off"' : '' ) . $described . '>' . esc_textarea( $value ) . '</textarea>';
 		} elseif ( $type === 'select' ) {
 			echo '<select id="' . esc_attr( $id ) . '" name="' . esc_attr( $id ) . '"' . $described . '>';
-			foreach ( $field['options'] as $option => $label ) {
+			$options = $field['options'];
+			if ( ! array_key_exists( $value, $options ) ) {
+				$options[ $value ] = $value . ' (no longer available)';
+			}
+			foreach ( $options as $option => $label ) {
 				echo '<option value="' . esc_attr( (string) $option ) . '" ' . selected( $value, (string) $option, false ) . '>' . esc_html( $label ) . '</option>';
 			}
 			echo '</select>';

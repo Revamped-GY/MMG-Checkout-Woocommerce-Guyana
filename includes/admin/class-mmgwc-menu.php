@@ -320,11 +320,12 @@ final class MMGWC_Menu {
 	}
 
 	private static function latest_log_file(): string {
-		if ( ! class_exists( '\\Automattic\\WooCommerce\\Utilities\\LoggingUtil' ) ) {
-			$path = function_exists( 'wc_get_log_file_path' ) ? (string) wc_get_log_file_path( MMGWC_LOG_SOURCE ) : '';
-			return $path !== '' && is_readable( $path ) ? $path : '';
+		$logging = '\\Automattic\\WooCommerce\\Utilities\\LoggingUtil';
+		$directory = method_exists( $logging, 'get_log_directory' ) ? $logging::get_log_directory() : ( defined( 'WC_LOG_DIR' ) ? WC_LOG_DIR : '' );
+		if ( (string) $directory === '' ) {
+			return '';
 		}
-		$files = glob( trailingslashit( \Automattic\WooCommerce\Utilities\LoggingUtil::get_log_directory() ) . MMGWC_LOG_SOURCE . '-*.log' );
+		$files = glob( trailingslashit( $directory ) . MMGWC_LOG_SOURCE . '-*.log' );
 		$files = array_filter( (array) $files, 'is_readable' );
 		usort( $files, static function ( string $a, string $b ): int { return (int) filemtime( $b ) <=> (int) filemtime( $a ); } );
 		return (string) reset( $files );
