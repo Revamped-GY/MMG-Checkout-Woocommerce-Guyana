@@ -150,6 +150,9 @@ $upsert->invoke( null, array( 'user_id' => 666, 'email' => 'guest@example.com', 
 security_check( count( $wpdb->updates ) === 2 && count( $wpdb->inserts ) === 3, 'An account cannot take over a guest subscription by typing its email address.' );
 $upsert->invoke( null, array( 'user_id' => 0, 'email' => 'guest@example.com', 'product_id' => 3, 'lock_price' => 0, 'locked_unit_price' => null ) );
 security_check( count( $wpdb->updates ) === 3 && $wpdb->updates[2][1] === array( 'id' => 12 ), 'A guest who buys again updates the guest subscription.' );
+$wpdb->rows = array( (object) array( 'id' => 15, 'user_id' => 5, 'email' => 'owner@example.com', 'product_id' => 3, 'lock_price' => 1, 'locked_unit_price' => '80.00000000' ) );
+$upsert->invoke( null, array( 'subscription_id' => 15, 'locked_unit_price' => 100 ) + $purchase );
+security_check( count( $wpdb->updates ) === 4 && ! isset( $wpdb->updates[3][0]['lock_price'] ) && ! isset( $wpdb->updates[3][0]['locked_unit_price'] ), 'A paid renewal keeps the price that was locked for the subscription.' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "{$failures} of {$tests} security tests failed.\n" );

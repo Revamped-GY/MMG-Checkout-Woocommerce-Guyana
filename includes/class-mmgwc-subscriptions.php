@@ -18,6 +18,13 @@ final class MMGWC_Subscriptions {
 
 		// Restrict gateways on renewal order-pay pages.
 		add_filter( 'woocommerce_available_payment_gateways', array( __CLASS__, 'filter_gateways_for_renewal' ), 20 );
+
+		// A customer cannot cancel a renewal while its payment is being checked.
+		add_filter( 'woocommerce_valid_order_statuses_for_cancel', array( __CLASS__, 'filter_cancel_statuses' ), 20, 2 );
+	}
+
+	public static function filter_cancel_statuses( $statuses, $order = null ) {
+		return $order instanceof WC_Order && (string) $order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) === 'yes' && self::is_payment_unresolved( $order ) ? array() : $statuses;
 	}
 
 	public static function activate(): void {
@@ -264,8 +271,7 @@ final class MMGWC_Subscriptions {
 
 			$locked_unit_price = null;
 			if ( $config['lock_price'] ) {
-				// The price before coupons, so a one-off coupon does not discount every renewal.
-				$locked_unit_price = (float) $item->get_subtotal() / $qty;
+				$locked_unit_price = self::lockable_unit_price( $order, $item );
 			}
 
 			$next_due = self::add_interval( $paid_dt, $config['interval_type'], $config['interval_count'] );
@@ -1046,7 +1052,7 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 
 		// Before 2.18.0 a coupon on the first order lowered the stored price.
 		$first_order = $lock_price ? wc_get_order( absint( $sub['last_order_id'] ?? 0 ) ) : null;
-		$first_price = $first_order && (string) $first_order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) !== 'yes' ? self::unit_price_before_coupons( $first_order, $sub ) : null;
+		$first_price = $first_order && $first_order->get_coupon_codes() && (string) $first_order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) !== 'yes' ? self::lockable_price_from_order( $first_order, $sub ) : null;
 		if ( $first_price !== null && $locked_unit_price !== null && $first_price > (float) $locked_unit_price ) {
 			global $wpdb;
 			$locked_unit_price = $first_price;
@@ -1101,18 +1107,29 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 
 	
 /**
- * The unit price, before coupons and tax, that an order charged for the product of
- * this subscription.
+ * The unit price of an order line. With a coupon on the order this is the price before
+ * it, so a one-off coupon does not discount every renewal. A price that staff lowered
+ * on the order itself is kept.
  */
-private static function unit_price_before_coupons( $order, array $sub ): ?float {
+private static function lockable_unit_price( $order, $item ): float {
+	$amount = $order->get_coupon_codes() ? $item->get_subtotal() : $item->get_total();
+	return (float) $amount / max( 1, absint( $item->get_quantity() ) );
+}
+
+/**
+ * The price to lock for a subscription, from an order that paid for it. The last line
+ * counts, as in handle_paid_order().
+ */
+private static function lockable_price_from_order( $order, array $sub ): ?float {
+	$price = null;
 	foreach ( $order->get_items() as $item ) {
 		if ( is_a( $item, 'WC_Order_Item_Product' )
 			&& absint( $item->get_product_id() ) === absint( $sub['product_id'] )
 			&& in_array( absint( $sub['variation_id'] ), array( 0, absint( $item->get_variation_id() ) ), true ) ) {
-			return (float) $item->get_subtotal() / max( 1, absint( $item->get_quantity() ) );
+			$price = self::lockable_unit_price( $order, $item );
 		}
 	}
-	return null;
+	return $price;
 }
 
 public static function set_lock_price( int $subscription_id, bool $lock ): void {
@@ -1137,7 +1154,7 @@ public static function set_lock_price( int $subscription_id, bool $lock ): void 
 		$locked = $sub['locked_unit_price'] ?? null;
 		if ( $locked === null || $locked === '' ) {
 			$last_order = wc_get_order( absint( $sub['last_order_id'] ?? 0 ) );
-			$locked = $last_order ? self::unit_price_before_coupons( $last_order, $sub ) : null;
+			$locked = $last_order ? self::lockable_price_from_order( $last_order, $sub ) : null;
 			if ( $locked === null ) {
 				$product_id = absint( $sub['variation_id'] ?? 0 );
 				if ( $product_id <= 0 ) {

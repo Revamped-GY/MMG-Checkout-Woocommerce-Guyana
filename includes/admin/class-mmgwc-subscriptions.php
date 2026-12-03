@@ -97,7 +97,7 @@ final class MMGWC_Subscriptions_Admin {
 		$known_notices = array(
 			'settings_saved'  => 'Settings saved.',
 			'reminder_sent'   => 'Reminder sent.',
-			'reminder_waiting' => 'No reminder was sent. The last renewal payment still has no final result. Check its order first.',
+			'reminder_waiting' => 'No reminder was sent. The last renewal payment still has no final result. Complete its order if it was paid or cancel it if it was not.',
 			'reminder_failed' => 'The reminder could not be sent. Check the subscriber and the logs.',
 			'due_updated'     => 'Next due date updated.',
 			'select_product'  => 'Select a product first.',
@@ -514,7 +514,7 @@ final class MMGWC_Subscriptions_Admin {
 		woocommerce_wp_checkbox( array(
 			'id'          => MMGWC_META_SUBSCRIPTION_LOCK_PRICE,
 			'label'       => 'Lock renewal price',
-			'description' => 'If enabled, renewal orders keep the price of the first order, before coupons.',
+			'description' => 'If enabled, renewal orders keep the price paid when the lock started. Coupons are not counted.',
 		) );
 
 		echo '</div></div>';

@@ -10,8 +10,9 @@ All notable changes to MMG Checkout for WooCommerce are recorded here. The forma
 
 ### Changed
 
-- While a renewal payment has no final result, its link takes no second payment, no new link replaces it and no reminder is sent. The customer and staff see why.
-- With **Lock renewal price** on, the locked price is the price before coupons. A subscription that was not renewed yet is corrected at its next renewal. A subscription that was already renewed keeps its stored price. If a coupon lowered that price, unlock it under Subscriptions to charge the current product price.
+- While a renewal payment waits for app approval or for review, its link takes no second payment, no new link replaces it, the customer cannot cancel it and no reminder is sent. The customer and staff see why.
+- An open MMG page delays a new renewal link for up to an hour.
+- With **Lock renewal price** on, the locked price is the price before coupons. A subscription that was not renewed yet is corrected when its next renewal order is created. A subscription that was already renewed keeps its stored price. If a coupon lowered that price, unlock it under Subscriptions to charge the current product price.
 
 ### Fixed
 
