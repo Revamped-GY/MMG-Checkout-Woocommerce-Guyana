@@ -188,7 +188,7 @@ final class MMGWC_Settings_Page {
 			return true;
 		}
 		// OpenSSL would read a file:// value from the server.
-		if ( strpos( trim( $pem ), '-----BEGIN ' ) !== 0 ) {
+		if ( stripos( ltrim( $pem ), 'file:' ) === 0 || strpos( $pem, '-----BEGIN ' ) === false ) {
 			return false;
 		}
 		if ( ! function_exists( 'openssl_pkey_get_private' ) ) {
@@ -240,7 +240,7 @@ final class MMGWC_Settings_Page {
 	 * would then show as typed.
 	 */
 	private static function plain_ampersands( string $value ): string {
-		return str_replace( '&amp;', '&', $value );
+		return strpos( $value, '<' ) === false ? str_replace( '&amp;', '&', $value ) : $value;
 	}
 
 	/**
@@ -579,7 +579,7 @@ final class MMGWC_Settings_Page {
 			echo '<select id="' . esc_attr( $id ) . '" name="' . esc_attr( $id ) . '"' . $described . '>';
 			$options = $field['options'];
 			if ( ! array_key_exists( $value, $options ) ) {
-				$options[ $value ] = $value . ' (no longer available)';
+				$options[ $value ] = $locked ? $value : $value . ' (no longer available)';
 			}
 			foreach ( $options as $option => $label ) {
 				echo '<option value="' . esc_attr( (string) $option ) . '" ' . selected( $value, (string) $option, false ) . '>' . esc_html( $label ) . '</option>';

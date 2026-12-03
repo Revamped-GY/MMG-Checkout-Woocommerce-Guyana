@@ -260,6 +260,10 @@ final class MMGWC_Settings {
 				return self::DEFAULT_SANDBOX_API_BASE;
 			}
 		}
+		// WooCommerce stores "&" as "&amp;" in text fields. MMG needs the real name.
+		if ( in_array( $key, array( 'live_merchant_name', 'sandbox_merchant_name' ), true ) ) {
+			return str_replace( '&amp;', '&', $value );
+		}
 		return $value;
 	}
 

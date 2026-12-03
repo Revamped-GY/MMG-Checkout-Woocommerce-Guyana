@@ -39,9 +39,8 @@ final class MMGWC_Importer {
 		if ( empty( $_FILES['mmgwc_zip']['tmp_name'] ) ) {
 			wp_send_json_error( array( 'message' => 'Choose the ZIP file you received from MMG. Files over ' . size_format( self::MAX_ZIP_BYTES ) . ' are not accepted.' ), 400 );
 		}
-		$before = MMGWC_Settings::get_all();
 		try {
-			self::import_files_for_mode( $mode );
+			$imported = self::import_files_for_mode( $mode );
 		} catch ( Exception $e ) {
 			MMGWC_Logger::error( 'MMG import failed: ' . $e->getMessage(), array( 'mode' => $mode ) );
 			wp_send_json_error( array( 'message' => substr( sanitize_text_field( $e->getMessage() ), 0, 240 ) ), 400 );
@@ -50,7 +49,7 @@ final class MMGWC_Importer {
 		wp_send_json_success(
 			array(
 				'message' => ( $mode === 'live' ? 'Live' : 'Test' ) . ' account details imported.',
-				'fields'  => array_keys( array_diff_assoc( MMGWC_Settings::get_all(), $before ) ),
+				'fields'  => $imported['fields'],
 				'state'   => MMGWC_Settings_Page::state(),
 			)
 		);
@@ -172,7 +171,7 @@ final class MMGWC_Importer {
 		$set_active = isset( $_POST['mmgwc_set_active_mode'] );
 
 		try {
-			$result = self::import_files_for_mode( $mode );
+			$result = self::import_files_for_mode( $mode )['summary'];
 
 			if ( $set_active ) {
 				MMGWC_Settings::update_partial( array( 'mode' => $mode ) );
@@ -250,7 +249,10 @@ final class MMGWC_Importer {
 		return $buf;
 	}
 
-	private static function import_files_for_mode( string $mode ): string {
+	/**
+	 * @return array{summary: string, fields: string[]}
+	 */
+	private static function import_files_for_mode( string $mode ): array {
 		$cfg         = '';
 		$pub         = '';
 		$priv        = '';
@@ -293,7 +295,10 @@ final class MMGWC_Importer {
 			throw new Exception( 'Credentials could not be saved securely. Existing settings were kept.' );
 		}
 
-		return ( $mode === 'live' ? 'Live (Production): ' : 'Sandbox (UAT): ' ) . implode( '. ', $summary ) . '. Review the saved values under MMG Checkout → Settings.';
+		return array(
+			'summary' => ( $mode === 'live' ? 'Live (Production): ' : 'Sandbox (UAT): ' ) . implode( '. ', $summary ) . '. Review the saved values under MMG Checkout → Settings.',
+			'fields'  => array_keys( $changes ),
+		);
 	}
 
 	/**
