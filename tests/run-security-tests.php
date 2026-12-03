@@ -81,6 +81,9 @@ security_check( feed_rate( 160.0, 'usd', true ) === 160.0, 'An administrator can
 security_check( feed_rate( 1.0, 'usd', true ) === null || feed_rate( 1.0, 'usd', true ) === 160.0, 'An administrator cannot accept an impossible rate.' );
 $options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - 8 * DAY_IN_SECONDS;
 security_check( feed_rate( 0.0 ) === null, 'A rate older than seven days is not used.' );
+$options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - 400 * DAY_IN_SECONDS;
+security_check( feed_rate( 260.0 ) === null, 'A large move is refused however old the last good rate is.' );
+security_check( feed_rate( 209.0, 'usd', true ) === 209.0, 'Refresh rate sets a new starting point.' );
 security_check( feed_rate( 230.0, 'eur' ) === 230.0, 'Other currencies use the general limits.' );
 
 // Credentials on a site that still has the sample keys.
@@ -143,6 +146,11 @@ $upsert->invoke( null, array( 'user_id' => 5 ) + $purchase );
 security_check( count( $wpdb->updates ) === 1 && $wpdb->updates[0][1] === array( 'id' => 9 ), 'The owner updates the subscription.' );
 $upsert->invoke( null, array( 'user_id' => 0, 'subscription_id' => 9 ) + $purchase );
 security_check( count( $wpdb->updates ) === 2 && $wpdb->updates[1][0]['user_id'] === 5, 'A paid renewal link updates its own subscription and keeps the owner.' );
+$wpdb->rows = array( (object) array( 'id' => 12, 'user_id' => 0, 'email' => 'guest@example.com', 'product_id' => 3 ) );
+$upsert->invoke( null, array( 'user_id' => 666, 'email' => 'guest@example.com', 'product_id' => 3 ) );
+security_check( count( $wpdb->updates ) === 2 && count( $wpdb->inserts ) === 3, 'An account cannot take over a guest subscription by typing its email address.' );
+$upsert->invoke( null, array( 'user_id' => 0, 'email' => 'guest@example.com', 'product_id' => 3 ) );
+security_check( count( $wpdb->updates ) === 3 && $wpdb->updates[2][1] === array( 'id' => 12 ), 'A guest who buys again updates the guest subscription.' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "{$failures} of {$tests} security tests failed.\n" );

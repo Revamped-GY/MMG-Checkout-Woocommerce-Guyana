@@ -35,12 +35,14 @@ class QR_Test_Order {
 	private $id;
 	public $paid = false;
 	private $status = 'pending';
+	private $meta = array();
 	public function __construct( int $id ) { $this->id = $id; }
 	public function get_id(): int { return $this->id; }
 	public function is_paid(): bool { return $this->paid; }
 	public function add_item( $item ): void {}
 	public function calculate_totals(): void {}
-	public function update_meta_data( string $key, $value ): void {}
+	public function update_meta_data( string $key, $value ): void { $this->meta[ $key ] = $value; }
+	public function get_meta( string $key ) { return $this->meta[ $key ] ?? ''; }
 	public function set_payment_method( string $value ): void {}
 	public function set_payment_method_title( string $value ): void {}
 	public function get_status(): string { return $this->status; }
@@ -55,6 +57,8 @@ $GLOBALS['qr_test_orders'] = array();
 function absint( $value ): int { return abs( (int) $value ); }
 function sanitize_text_field( $value ): string { return trim( (string) $value ); }
 function get_current_user_id(): int { return 0; }
+function home_url( string $path = '' ): string { return 'https://shop.test' . $path; }
+function add_query_arg( array $args, string $url ): string { return $url . '?' . http_build_query( $args ); }
 function is_admin(): bool { return false; }
 function user_can( int $user_id, string $capability ): bool { return false; }
 function is_wp_error( $value ): bool { return $value instanceof WP_Error; }
@@ -134,6 +138,11 @@ qr_order_check( $after_cancel instanceof QR_Test_Order && $after_cancel !== $one
 $after_cancel->set_status( 'refunded' );
 $after_refund = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $one_time_token, $one_time, 600 );
 qr_order_check( $after_refund === $after_cancel, 'A refunded one-time payment keeps the link closed.' );
+
+qr_order_check( strpos( MMGWC_QR_Payments::public_link( $one_time_token ), $one_time_token ) !== false, 'The printed link holds the token, also after an order exists.' );
+qr_order_check( strpos( MMGWC_QR_Payments::retry_link( $after_cancel ), $one_time_token ) !== false, 'A cancelled QR order leads back to its QR link.' );
+unset( $GLOBALS['qr_test_transients'][ 'mmgwc_qr_tpl_' . $one_time_token ] );
+qr_order_check( MMGWC_QR_Payments::retry_link( $after_cancel ) === '', 'A closed QR link is not offered again.' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "{$failures} of {$tests} QR order-idempotency tests failed.\n" );

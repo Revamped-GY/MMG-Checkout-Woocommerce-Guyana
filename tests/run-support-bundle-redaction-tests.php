@@ -62,6 +62,16 @@ support_bundle_check( strpos( $output, 'x-wss-mid: 6991234' ) !== false, 'A non-
 support_bundle_check( substr_count( $output, '[redacted]' ) >= 9, 'Credential values are replaced with an explicit redaction marker.' );
 support_bundle_check( strpos( $output, '[redacted-pem]' ) !== false, 'Multiline PEM key material is removed.' );
 
+$long = str_repeat( 'a\\"b', 100000 ) . 'long-secret-123';
+$private_cut = "-----BEGIN PRIVATE KEY-----\ncut-material-123";
+$started = microtime( true );
+$output = $redact->invoke( null, '"client_secret": "' . $long . '" ' . "\n" . '\\"api_key\\": \\"' . str_repeat( 'x', 400000 ) . 'escaped-secret-123\\" kept' . "\n-----BEGIN PRIVATE KEY-----\n" . str_repeat( 'k', 400000 ) . "pem-secret-123\n-----END PRIVATE KEY-----" );
+support_bundle_check( preg_match( '/long-secret-123|escaped-secret-123|pem-secret-123/', $output ) === 0, 'Very long secrets are removed as well.' );
+support_bundle_check( strpos( $output, 'kept' ) !== false && strpos( $output, '[redacted-pem]' ) !== false, 'The text around a long secret remains.' );
+$output = $redact->invoke( null, '"client_secret": "' . str_repeat( '\\', 60001 ) . 'open-secret-123' );
+support_bundle_check( strpos( $redact->invoke( null, $private_cut ), 'cut-material-123' ) === false, 'Key material cut off at the end of a log is removed.' );
+support_bundle_check( strpos( $output, 'open-secret-123' ) === false && microtime( true ) - $started < 5, 'An unfinished quoted secret is removed quickly.' );
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "{$failures} of {$tests} support-bundle redaction tests failed.\n" );
 	exit( 1 );

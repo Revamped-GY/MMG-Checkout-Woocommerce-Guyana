@@ -380,21 +380,28 @@ final class MMGWC_Support_Bundle {
 	private static function redact_text( string $text ): string {
 		$secret_key = '(?:token|access[-_]?token|refresh[-_]?token|api[-_]?key|x[-_]api[-_]?key|secret[-_]?key|client[-_]?secret|secret|password|api[-_]?password|(?:x[-_])?wss[-_]?(?:token|mkey|msecret)|private[-_]?key|public[-_]?key|authorization)';
 
-		// URLs and path-style callback tokens can appear in older log entries.
-		$text = preg_replace( '/([?&]' . $secret_key . '=)[^&\s]+/i', '$1[redacted]', $text ) ?? $text;
-		$text = preg_replace( '/mmg-checkout\/[A-Za-z0-9\-_\.]+/', 'mmg-checkout/[redacted]', $text ) ?? $text;
-
-		// Header lines, including values with an authentication scheme.
-		$text = preg_replace( '/(Authorization\s*[:=]\s*)(?:(?:Bearer|Basic)\s+)?[^\s,;\"\']+/i', '$1[redacted]', $text ) ?? $text;
-
-		// JSON, PHP-style and plain key/value log formats. Quoted values are
-		// handled first so a secret containing spaces is removed in full.
-		$text = preg_replace( '/(\\\\"' . $secret_key . '\\\\"\s*:\s*\\\\")(?:(?!\\\\").)*/i', '$1[redacted]', $text ) ?? $text;
-		$text = preg_replace( '/([\"\']?' . $secret_key . '[\"\']?\s*[:=]\s*)([\"\'])((?:\\\\.|(?!\2).)*)\2/i', '$1$2[redacted]$2', $text ) ?? $text;
-		$text = preg_replace( '/(' . $secret_key . '\s*[:=]\s*)[^\s,;\"\']+/i', '$1[redacted]', $text ) ?? $text;
-
-		// Key material may be logged across several lines.
-		$text = preg_replace( '/-----BEGIN [^-]+-----[\s\S]+?-----END [^-]+-----/', '[redacted-pem]', $text ) ?? $text;
+		$patterns = array(
+			// URLs and path-style callback tokens can appear in older log entries.
+			'/([?&]' . $secret_key . '=)[^&\s]+/i' => '$1[redacted]',
+			'/mmg-checkout\/[A-Za-z0-9\-_\.]+/' => 'mmg-checkout/[redacted]',
+			// Header lines, including values with an authentication scheme.
+			'/(Authorization\s*[:=]\s*)(?:(?:Bearer|Basic)\s+)?[^\s,;\"\']+/i' => '$1[redacted]',
+			// JSON, PHP-style and plain key/value log formats. Quoted values are
+			// handled first so a secret containing spaces is removed in full, also
+			// when the log line was cut before the closing quote. The
+			// possessive repeats keep very long values within PCRE's limits.
+			'/(\\\\"' . $secret_key . '\\\\"\s*:\s*\\\\")(?:[^\\\\\r\n]|\\\\(?!"))*+/i' => '$1[redacted]',
+			'/([\"\']?' . $secret_key . '[\"\']?\s*[:=]\s*)([\"\'])(?:\\\\.|(?!\2)[^\\\\\r\n])*+(?:\2|\\\\?(?=[\r\n]|$))/i' => '$1$2[redacted]$2',
+			'/(' . $secret_key . '\s*[:=]\s*)[^\s,;\"\']+/i' => '$1[redacted]',
+			// Key material may be logged across several lines.
+			'/-----BEGIN [^-]+-----[^-]*+(?:-(?!----END )[^-]*+)*+(?:-----END [^-]+-----|$)/' => '[redacted-pem]',
+		);
+		foreach ( $patterns as $pattern => $replacement ) {
+			$text = preg_replace( $pattern, $replacement, $text );
+			if ( ! is_string( $text ) ) {
+				return '[This text was left out because its secrets could not be removed.]';
+			}
+		}
 
 		return $text;
 	}

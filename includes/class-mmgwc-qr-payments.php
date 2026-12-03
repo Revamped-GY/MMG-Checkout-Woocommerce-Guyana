@@ -215,13 +215,6 @@ final class MMGWC_QR_Payments {
 		$token = self::create_template( $tpl, $ttl );
 
 		$link = self::public_link( $token );
-		if ( self::should_use_checkout_fallback() ) {
-			$order = self::maybe_create_checkout_order_for_token( $token, $tpl, $ttl );
-			if ( $order && is_object( $order ) && method_exists( $order, 'get_checkout_payment_url' ) ) {
-				$link = self::build_order_pay_url( (int) $order->get_id() );
-			}
-		}
-
 		$qr_img = self::qr_image_url( $link );
 
 		wp_send_json_success( array(
@@ -395,20 +388,19 @@ final class MMGWC_QR_Payments {
 		return true;
 	}
 
-	public static function public_link( string $token ): string {
-		if ( self::should_use_checkout_fallback() && function_exists( 'wc_get_order' ) ) {
-			$tpl = self::get_template( $token );
-			if ( is_array( $tpl ) ) {
-				$order_id = isset( $tpl['order_id'] ) ? absint( $tpl['order_id'] ) : 0;
-				if ( $order_id ) {
-					$order = wc_get_order( $order_id );
-					if ( $order ) {
-						return self::build_order_pay_url( $order_id );
-					}
-				}
-			}
-		}
+	/**
+	 * The QR link an order came from, while the link is still open.
+	 */
+	public static function retry_link( $order ): string {
+		$token = (string) $order->get_meta( '_mmgwc_qr_token' );
+		return $token !== '' && is_array( self::get_template( $token ) ) ? self::public_link( $token ) : '';
+	}
 
+	/**
+	 * The printed link holds the token and never an order, so it still works after
+	 * a cancelled payment.
+	 */
+	public static function public_link( string $token ): string {
 		$use_pretty = false;
 		if ( (string) get_option( 'permalink_structure' ) !== '' ) {
 			$use_pretty = (bool) apply_filters( 'mmgwc_qr_pretty_links', false );

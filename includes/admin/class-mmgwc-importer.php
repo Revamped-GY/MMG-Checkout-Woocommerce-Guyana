@@ -566,7 +566,7 @@ final class MMGWC_Importer {
 	}
 
 	private static function parse_setup_cfg( string $cfg ): array {
-		$cfg = trim( (string) $cfg );
+		$cfg = trim( str_replace( array( "\r\n", "\r" ), "\n", $cfg ) );
 		if ( $cfg === '' ) {
 			return array();
 		}

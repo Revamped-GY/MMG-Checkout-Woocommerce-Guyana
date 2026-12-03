@@ -147,12 +147,7 @@ final class MMGWC_Subscriptions {
 		}
 
 		// Only allow MMG on renewal pay pages.
-		foreach ( $gateways as $id => $gw ) {
-			if ( $id !== 'mmg_checkout' ) {
-				unset( $gateways[ $id ] );
-			}
-		}
-		return $gateways;
+		return MMGWC_Payment_Context::only_mmg_gateways( $gateways );
 	}
 
 	private static function product_subscription_config( int $product_id ): array {
@@ -388,9 +383,9 @@ private static function compute_missed_cycles( string $due_mysql, string $today_
 			) );
 		}
 
-		// Anyone can type an email address at checkout, so it never matches a
-		// subscription that belongs to an account.
-		if ( ! $existing ) {
+		// Anyone can type an email address at checkout, so it only connects one
+		// guest purchase with another.
+		if ( ! $existing && $user_id <= 0 ) {
 			$existing = $wpdb->get_row( $wpdb->prepare(
 				"SELECT * FROM {$table} WHERE email = %s AND product_id = %d AND variation_id = %d AND (user_id IS NULL OR user_id = 0) LIMIT 1",
 				$email, $product_id, $variation_id
@@ -432,11 +427,6 @@ private static function compute_missed_cycles( string $due_mysql, string $today_
 		}
 
 		if ( $existing ) {
-			// If we found a guest record but now have a user id, attach it.
-			if ( $user_id > 0 && (int) $existing->user_id <= 0 ) {
-				$fields['user_id'] = $user_id;
-			}
-
 			$wpdb->update( $table, $fields, array( 'id' => absint( $existing->id ) ) );
 		} else {
 			$fields['created_at'] = $now;
@@ -907,7 +897,7 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 			return 0;
 		}
 		$order = wc_get_order( $order_id );
-		if ( ! $order || $order->is_paid() || ! in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true ) ) {
+		if ( ! $order || $order->is_paid() || ! in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true ) || ! self::is_active_renewal_order( $order ) ) {
 			return 0;
 		}
 		$created_at = isset( $sub['renewal_order_created_at'] ) ? (string) $sub['renewal_order_created_at'] : '';

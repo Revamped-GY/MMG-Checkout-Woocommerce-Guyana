@@ -84,7 +84,7 @@ final class MMGWC_Admin {
 			echo '<p style="margin:0 0 8px 0">Use this if the customer did not complete payment or closed the tab before returning. This generates a fresh MMG payment link and emails it to the customer.</p>';
 
 			// Show a safe "Pay for order" link (always available).
-			$pay_for_order_url = $order->get_checkout_payment_url( true );
+			$pay_for_order_url = $order->get_checkout_payment_url();
 			echo '<p style="margin:0 0 8px 0"><strong>Pay for order link:</strong> <a href="' . esc_url( $pay_for_order_url ) . '" target="_blank" rel="noopener">' . esc_html( $pay_for_order_url ) . '</a></p>';
 
 			// Show last generated direct MMG link for this admin user (temporary).
@@ -303,6 +303,18 @@ final class MMGWC_Admin {
 					'success' => false,
 					'http_status' => 409,
 					'message' => 'MMG returned a transaction, but it did not match this order: ' . $reason . '.',
+					'summary' => $summary,
+				);
+			}
+
+			if ( MMGWC_Payment_Context::is_test_payment_on_live_store( $order, $mode ) ) {
+				$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'review:sandbox_on_live' );
+				$order->save();
+				$order->add_order_note( 'This is an MMG test payment and the store is Live. No real money was received, so the order was not marked as paid.' );
+				return array(
+					'success' => false,
+					'http_status' => 409,
+					'message' => 'This is an MMG test payment and the store is Live. No real money was received, so the order was not marked as paid.',
 					'summary' => $summary,
 				);
 			}

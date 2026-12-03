@@ -8,6 +8,8 @@ define( 'MMGWC_META_MODE', '_mmg_mode' );
 define( 'MMGWC_META_ORIGINAL_CURRENCY', '_mmg_original_currency' );
 define( 'MMGWC_META_ORIGINAL_TOTAL', '_mmg_original_total' );
 define( 'MMGWC_META_MMG_AMOUNT_GYD', '_mmg_amount_gyd' );
+define( 'MMGWC_META_PAYMENT_REQUEST', '_mmg_payment_request' );
+define( 'MMGWC_META_SUBSCRIPTION_RENEWAL', '_mmg_subscription_renewal' );
 
 $checkout_pay_page = false;
 $test_order = null;
@@ -33,6 +35,7 @@ final class WC_Order {
 	public function get_meta( string $key ) { return $this->meta[ $key ] ?? ''; }
 	public function get_payment_method(): string { return $this->payment_method; }
 	public function get_id(): int { return $this->id; }
+	public function is_paid(): bool { return (string) $this->get_meta( 'paid' ) === 'yes'; }
 }
 
 final class MMGWC_Settings {
@@ -40,6 +43,7 @@ final class MMGWC_Settings {
 		global $currency_conversion;
 		return $key === 'currency_conversion' ? $currency_conversion : $default;
 	}
+	public static function get_mode(): string { return $GLOBALS['store_mode'] ?? 'sandbox'; }
 }
 
 function is_checkout_pay_page(): bool {
@@ -88,6 +92,18 @@ context_check( MMGWC_Payment_Context::safe_unpaid_status( 'wc-refunded', 'cancel
 context_check( MMGWC_Payment_Context::safe_unpaid_status( 'wc-trash', 'failed' ) === 'failed', 'Trash cannot be used for a failed payment.' );
 context_check( MMGWC_Payment_Context::safe_unpaid_status( 'auto-draft', 'cancelled' ) === 'cancelled', 'Internal draft states cannot be used for an unpaid payment result.' );
 context_check( MMGWC_Payment_Context::safe_unpaid_status( 'wc-custom-review', 'failed' ) === 'custom-review', 'A custom unpaid status is normalised before WooCommerce receives it.' );
+
+context_check( MMGWC_Payment_Context::unpaid_status( new WC_Order( 'GYD' ), 'status_cancelled', 'cancelled' ) === 'cancelled', 'A cancelled payment uses the store setting.' );
+foreach ( array( MMGWC_META_PAYMENT_REQUEST, MMGWC_META_SUBSCRIPTION_RENEWAL ) as $key ) {
+	context_check( MMGWC_Payment_Context::unpaid_status( new WC_Order( 'GYD', 500.0, array( $key => 'yes' ) ), 'status_cancelled', 'cancelled' ) === 'failed', 'A cancelled payment leaves the order payable: ' . $key );
+}
+$any_order = new WC_Order( 'GYD' );
+context_check( ! MMGWC_Payment_Context::is_test_payment_on_live_store( $any_order, 'sandbox' ), 'A test payment is fine in a test store.' );
+$store_mode = 'live';
+context_check( MMGWC_Payment_Context::is_test_payment_on_live_store( $any_order, 'sandbox' ), 'A test payment is refused in a live store.' );
+context_check( ! MMGWC_Payment_Context::is_test_payment_on_live_store( $any_order, 'live' ), 'A live payment is accepted in a live store.' );
+context_check( ! MMGWC_Payment_Context::is_test_payment_on_live_store( new WC_Order( 'GYD', 500.0, array( 'paid' => 'yes' ) ), 'sandbox' ), 'An order that is already paid keeps its status.' );
+context_check( array_keys( MMGWC_Payment_Context::only_mmg_gateways( array( 'cod' => 1, 'mmg_initiated' => 1, 'mmg_checkout' => 1 ) ) ) === array( 'mmg_initiated', 'mmg_checkout' ), 'MMG-only links offer both MMG methods and nothing else.' );
 
 $hosted_config = array(
 	'mode' => 'sandbox',

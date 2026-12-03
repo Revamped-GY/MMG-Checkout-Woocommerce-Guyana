@@ -28,7 +28,8 @@ All notable changes to MMG Checkout for WooCommerce are recorded here. The forma
 - A one-time QR link reuses its unpaid order when two requests arrive together.
 - The Logs page finds the log file on current WooCommerce versions without a deprecation notice.
 - An expired payment request or renewal link no longer takes payment, and payment requests accept MMG only. With **Lock prices** off, the customer sees current prices the first time the link is opened. These options existed before but did not take effect on the store.
-- A cancelled payment no longer closes a QR link, and the customer returns to a page where they can pay again.
+- A cancelled payment no longer closes a QR link, a payment request or a renewal link.
+- After a cancelled, failed or timed-out payment the customer returns to a page with a payment button.
 - Checkout keeps working with the last good exchange rate for up to seven days when the rate feed is down.
 - Logs are kept for the number of days chosen in Settings, also when detailed logs are off.
 - Renewal reminders are no longer held back when a store has more than 500 overdue subscriptions.
@@ -46,8 +47,8 @@ All notable changes to MMG Checkout for WooCommerce are recorded here. The forma
 - Order pages show the MMG transaction ID only after payment and never the checkout session ID.
 - CSV exports keep a name with a quotation mark and a backslash in one cell.
 - Only administrators can grant access to Settings and the Support Bundle. A role manager without that right leaves restricted access as it is.
-- The updater accepts packages only from this repository's releases, refuses older versions and waits 15 minutes after a failed check.
-- Support bundles are deleted from the server when a download is cancelled, and more secret formats are removed from them.
+- The updater accepts GitHub packages only from this repository's releases, refuses older versions and waits 15 minutes after a failed check.
+- Support bundles are deleted from the server when a download is cancelled. Very long, escaped and cut-off secrets are removed from them.
 - Uninstalling removes the data from every site of a network, with the MMG log files.
 - Reloading MMG's return address no longer repeats the lookup or the order notes, and old checkout session records are deleted after 90 days.
 

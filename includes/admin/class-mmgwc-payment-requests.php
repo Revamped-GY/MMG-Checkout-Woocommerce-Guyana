@@ -538,7 +538,7 @@ final class MMGWC_Payment_Requests {
 		if ( (string) $order->get_meta( MMGWC_META_PAYMENT_REQUEST ) !== 'yes' ) {
 			return false;
 		}
-		if ( (string) $order->get_payment_method() !== 'mmg_checkout' ) {
+		if ( ! in_array( (string) $order->get_payment_method(), array( 'mmg_checkout', 'mmg_initiated' ), true ) ) {
 			return false;
 		}
 		if ( ! $require_payable ) {
@@ -600,6 +600,9 @@ final class MMGWC_Payment_Requests {
 	}
 
 	public static function filter_available_gateways( $gateways ) {
+		if ( ! is_array( $gateways ) ) {
+			return $gateways;
+		}
 		if ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url( 'order-pay' ) ) {
 			return $gateways;
 		}
@@ -618,11 +621,6 @@ final class MMGWC_Payment_Requests {
 			return $gateways;
 		}
 
-		// Only allow MMG Checkout for payment requests.
-		if ( isset( $gateways['mmg_checkout'] ) ) {
-			return array( 'mmg_checkout' => $gateways['mmg_checkout'] );
-		}
-
-		return $gateways;
+		return MMGWC_Payment_Context::only_mmg_gateways( $gateways );
 	}
 }

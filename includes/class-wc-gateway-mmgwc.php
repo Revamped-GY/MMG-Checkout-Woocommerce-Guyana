@@ -1031,7 +1031,11 @@ private function maybe_migrate_checkout_urls(): void {
 	 */
 	private function retry_url( WC_Order $order ): string {
 		if ( $order->needs_payment() ) {
-			return $order->get_checkout_payment_url( true );
+			return $order->get_checkout_payment_url();
+		}
+		$qr_link = class_exists( 'MMGWC_QR_Payments' ) ? MMGWC_QR_Payments::retry_link( $order ) : '';
+		if ( $qr_link !== '' ) {
+			return $qr_link;
 		}
 		$cart = function_exists( 'WC' ) && isset( WC()->cart ) ? WC()->cart : null;
 		return is_object( $cart ) && ! $cart->is_empty() ? wc_get_checkout_url() : $this->get_return_url( $order );
@@ -1435,7 +1439,7 @@ private function maybe_migrate_checkout_urls(): void {
 				$this->add_customer_notice( 'The MMG response could not be verified. Please contact the store before trying again.', 'error' );
 				return $order->is_paid() || in_array( (string) $order->get_status(), array( 'refunded', 'trash' ), true )
 					? $this->get_return_url( $order )
-					: $order->get_checkout_payment_url( true );
+					: $order->get_checkout_payment_url();
 			}
 			$current_merchant_transaction_id = trim( (string) $order->get_meta( MMGWC_META_MERCHANT_TXN_ID ) );
 			$is_current_session = $current_merchant_transaction_id !== '' && hash_equals( $current_merchant_transaction_id, $response_merchant_transaction_id );
@@ -1449,7 +1453,7 @@ private function maybe_migrate_checkout_urls(): void {
 			if ( ! $is_current_session && $type !== 'success' ) {
 				self::add_note_once( $order, 'A non-success callback from an earlier MMG checkout session was recorded without changing the current payment session.' );
 				$this->add_customer_notice( 'That MMG attempt did not complete. Return to checkout to use the latest payment session.', 'notice' );
-				return $order->get_checkout_payment_url( true );
+				return $order->get_checkout_payment_url();
 			}
 
 			// The customer reloaded the return page of a payment that is already recorded.
@@ -1458,8 +1462,13 @@ private function maybe_migrate_checkout_urls(): void {
 				return $this->get_return_url( $order );
 			}
 
-			// Test money must never pay an order in a store that has gone live.
-			if ( $type === 'success' && $order_mode === 'sandbox' && $this->get_mode() === 'live' && ! $order->is_paid() ) {
+			// The same for a payment that is already waiting for the store's review.
+			if ( $type === 'success' && $txn_id !== '' && hash_equals( trim( (string) $order->get_meta( MMGWC_META_REVIEW_TXN_ID ) ), $txn_id ) ) {
+				$this->add_customer_notice( 'The store is reviewing this MMG payment. Please do not pay again.', 'notice' );
+				return $this->get_return_url( $order );
+			}
+
+			if ( $type === 'success' && MMGWC_Payment_Context::is_test_payment_on_live_store( $order, $order_mode ) ) {
 				$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'review:sandbox_on_live' );
 				$order->save();
 				self::add_note_once( $order, 'An MMG test payment completed after the store switched to Live. No real money was received, so the order was not marked as paid.' );
@@ -1542,7 +1551,7 @@ private function maybe_migrate_checkout_urls(): void {
 					$order->update_meta_data( MMGWC_META_REVIEW_TXN_ID, $review_transaction_id );
 					$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'verified:order_already_paid_review' );
 					$order->save();
-					$order->add_order_note( 'MMG reported an additional settled checkout transaction after the order was already paid or closed. Transaction ID: ' . $review_transaction_id . '. Review the merchant records for a possible duplicate payment.' );
+					self::add_note_once( $order, 'MMG reported an additional settled checkout transaction after the order was already paid or closed. Transaction ID: ' . $review_transaction_id . '. Review the merchant records for a possible duplicate payment.' );
 					$this->add_customer_notice( 'This order was already paid or closed and MMG reported another payment. The store will review it. Please do not pay again.', 'notice' );
 					return $this->get_return_url( $order );
 				}
@@ -1621,7 +1630,7 @@ private function maybe_migrate_checkout_urls(): void {
 				$failure_code = isset( $verification['code'] ) ? sanitize_key( (string) $verification['code'] ) : 'verification_failed';
 				$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'failed:' . $failure_code );
 				$order->save();
-				$order->add_order_note( 'MMG callback reported success but payment verification failed: ' . $failure_code . '. The order was not marked as paid.' );
+				self::add_note_once( $order, 'MMG callback reported success but payment verification failed: ' . $failure_code . '. The order was not marked as paid.' );
 				MMGWC_Logger::error( 'MMG payment verification failed', array( 'order_id' => $order_id, 'reason' => $failure_code ) );
 				$this->add_customer_notice( 'Your MMG payment is awaiting verification. Please do not pay again. The store will review the transaction.', 'notice' );
 				return $this->get_return_url( $order );
@@ -1632,7 +1641,7 @@ private function maybe_migrate_checkout_urls(): void {
 			}
 			$details = $rm_text !== '' ? $rm_text : $label;
 			if ( $type === 'cancelled' ) {
-				$cancel_status = self::safe_unpaid_status( MMGWC_Settings::get( 'status_cancelled', 'cancelled' ), 'cancelled' );
+				$cancel_status = MMGWC_Payment_Context::unpaid_status( $order, 'status_cancelled', 'cancelled' );
 				$order->update_status( $cancel_status, 'MMG payment cancelled: ' . $details );
 				$this->clear_checkout_session_meta( $order );
 				$this->add_customer_notice( 'Payment cancelled. You can try again.', 'notice' );
@@ -1640,14 +1649,14 @@ private function maybe_migrate_checkout_urls(): void {
 			}
 
 			if ( $type === 'timeout' ) {
-				$timeout_status = self::safe_unpaid_status( MMGWC_Settings::get( 'status_timeout', 'failed' ), 'failed' );
+				$timeout_status = MMGWC_Payment_Context::unpaid_status( $order, 'status_timeout', 'failed' );
 				$order->update_status( $timeout_status, 'MMG payment timed out: ' . $details );
 				$this->clear_checkout_session_meta( $order );
 				$this->add_customer_notice( 'Payment timed out. Please try again.', 'error' );
 				return $this->retry_url( $order );
 			}
 
-			$failed_status = self::safe_unpaid_status( MMGWC_Settings::get( 'status_failed', 'failed' ), 'failed' );
+			$failed_status = MMGWC_Payment_Context::unpaid_status( $order, 'status_failed', 'failed' );
 			$order->update_status( $failed_status, sprintf( 'MMG payment not completed. Code: %s. Message: %s', $rc, $rm_text ) );
 			$this->clear_checkout_session_meta( $order );
 			$this->add_customer_notice( 'Payment failed. Please try again.', 'error' );
@@ -1689,9 +1698,6 @@ private function maybe_migrate_checkout_urls(): void {
 		return $status;
 	}
 
-	private static function safe_unpaid_status( $status, string $fallback ): string {
-		return MMGWC_Payment_Context::safe_unpaid_status( $status, $fallback );
-	}
 
 	public function process_refund( $order_id, $amount = null, $reason = '' ) {
 		return new WP_Error( 'mmgwc_refunds_not_supported', 'Refunds must be processed in MMG.' );

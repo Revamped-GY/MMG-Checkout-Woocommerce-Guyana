@@ -40,11 +40,24 @@ final class MMGWC_Initiated_Payments {
 	}
 
 	/**
+	 * A visitor can send any X-Forwarded-For header, so it counts only when the
+	 * request comes from a proxy on the same machine or private network.
+	 */
+	private static function client_address(): string {
+		$address = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( (string) $_SERVER['REMOTE_ADDR'] ) ) : '';
+		if ( class_exists( 'WC_Geolocation' ) && filter_var( $address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) === false ) {
+			$address = (string) WC_Geolocation::get_ip_address();
+		}
+		/** Filter the visitor's address on a store behind a public proxy. */
+		return (string) apply_filters( 'mmgwc_client_address', $address );
+	}
+
+	/**
 	 * Limit how often approval requests are sent to one phone and from one address,
 	 * so that the store cannot be used to pester other people's phones.
 	 */
 	private static function request_limit_reached( string $customer_account ): bool {
-		$address = class_exists( 'WC_Geolocation' ) ? (string) WC_Geolocation::get_ip_address() : '';
+		$address = self::client_address();
 		$limits = (array) apply_filters( 'mmgwc_initiated_request_limits', array( 'phone' => 5, 'address' => 20 ) );
 		$subjects = array( 'phone' => $customer_account, 'address' => $address );
 		$counts = array();
@@ -506,6 +519,15 @@ final class MMGWC_Initiated_Payments {
 					return self::state( 'review', 'MMG reported a payment, but the store could not verify it. Do not pay again. The store will review it.' );
 				}
 
+				if ( MMGWC_Payment_Context::is_test_payment_on_live_store( $order, $mode ) ) {
+					$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'review:sandbox_on_live' );
+					$order->update_meta_data( MMGWC_META_INITIATED_STATUS, 'failed' );
+					$order->save();
+					$order->update_status( 'failed', 'An MMG test payment was approved after the store switched to Live. No real money was received, so the order was not marked as paid.' );
+					self::unschedule_order( $order_id );
+					return self::state( 'failed', 'That was a test payment, so the order is not paid. Return to checkout to pay.' );
+				}
+
 				$transaction_id = (string) $verification['transaction_id'];
 				$order->update_meta_data( MMGWC_META_TXN_ID, $transaction_id );
 				$order->update_meta_data( MMGWC_META_PROCESSED_TXN_ID, $transaction_id );
@@ -596,7 +618,7 @@ final class MMGWC_Initiated_Payments {
 				}
 				$setting = $lookup_status === 'cancelled' ? 'status_cancelled' : 'status_failed';
 				$fallback = $lookup_status === 'cancelled' ? 'cancelled' : 'failed';
-				$order->update_status( self::safe_unpaid_status( $setting, $fallback ), 'MMG approval payment ended with status: ' . $lookup_status . '.' );
+				$order->update_status( MMGWC_Payment_Context::unpaid_status( $order, $setting, $fallback ), 'MMG approval payment ended with status: ' . $lookup_status . '.' );
 				self::unschedule_order( $order_id );
 				return self::state( 'failed', 'The MMG payment was not completed. Return to checkout to try again.' );
 			}
@@ -770,11 +792,6 @@ final class MMGWC_Initiated_Payments {
 
 	private static function failed_provider_statuses(): array {
 		return array( 'failed', 'cancelled', 'declined', 'expired', 'rejected', 'reversed' );
-	}
-
-	private static function safe_unpaid_status( string $setting, string $fallback ): string {
-		$status = trim( (string) MMGWC_Settings::get( $setting, $fallback ) );
-		return MMGWC_Payment_Context::safe_unpaid_status( $status, $fallback );
 	}
 
 	private static function parse_expiry( string $value, int $now ): int {
