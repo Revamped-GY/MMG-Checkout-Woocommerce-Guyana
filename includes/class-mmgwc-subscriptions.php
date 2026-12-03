@@ -146,9 +146,8 @@ final class MMGWC_Subscriptions {
 			return array();
 		}
 
-		// Hosted checkout only. A renewal that waits for an app approval could be
-		// replaced by the next reminder and paid twice.
-		return array_intersect_key( $gateways, array( 'mmg_checkout' => true ) );
+		// A renewal accepts MMG only.
+		return array_intersect_key( $gateways, array( 'mmg_checkout' => true, 'mmg_initiated' => true ) );
 	}
 
 	private static function product_subscription_config( int $product_id ): array {
@@ -265,8 +264,8 @@ final class MMGWC_Subscriptions {
 
 			$locked_unit_price = null;
 			if ( $config['lock_price'] ) {
-				$line_total = (float) $item->get_total();
-				$locked_unit_price = $qty > 0 ? ( $line_total / $qty ) : $line_total;
+				// The price before coupons, so a one-off coupon does not discount every renewal.
+				$locked_unit_price = (float) $item->get_subtotal() / $qty;
 			}
 
 			$next_due = self::add_interval( $paid_dt, $config['interval_type'], $config['interval_count'] );
@@ -297,6 +296,17 @@ final class MMGWC_Subscriptions {
 
 		$order->update_meta_data( '_mmgwc_subscription_processed', 'yes' );
 		$order->save();
+
+		// A late payment of a replaced link renews the subscription. The newer link must
+		// not ask for the same period again.
+		$renewed = (string) $order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) === 'yes' ? self::get_subscription( absint( $order->get_meta( MMGWC_META_SUBSCRIPTION_ID ) ) ) : null;
+		$open_order_id = is_array( $renewed ) ? absint( $renewed['renewal_order_id'] ?? 0 ) : 0;
+		if ( $open_order_id > 0 && $open_order_id !== $order_id && ! self::close_renewal_order( $open_order_id, 'The subscription was renewed by order #' . $order_id . '.' ) ) {
+			$open_order = wc_get_order( $open_order_id );
+			if ( $open_order ) {
+				$open_order->add_order_note( 'The subscription was already renewed by order #' . $order_id . '. Check for a second MMG payment before you complete this order.' );
+			}
+		}
 	}
 
 	private static function add_interval( string $date_mysql, string $type, int $count ): string {
@@ -867,12 +877,11 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 				return $existing_order_id;
 			}
 
+			// Never ask for a second payment while the first has no final result.
 			$previous_order_id = absint( $sub['renewal_order_id'] ?? 0 );
-			if ( $previous_order_id > 0 ) {
-				$previous = wc_get_order( $previous_order_id );
-				if ( $previous && ! $previous->is_paid() && in_array( (string) $previous->get_status(), array( 'pending', 'failed' ), true ) ) {
-					$previous->update_status( 'cancelled', 'Renewal link replaced after its configured expiry.' );
-				}
+			if ( $previous_order_id > 0 && ! self::close_renewal_order( $previous_order_id, 'Renewal link replaced after its configured expiry.' ) ) {
+				MMGWC_Logger::info( 'No new renewal order: the current one waits for a payment result', array( 'subscription_id' => $sub_id, 'order_id' => $previous_order_id ) );
+				return 0;
 			}
 
 			$expires_at = time() + ( $expiry_days * DAY_IN_SECONDS );
@@ -892,13 +901,57 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 		}
 	}
 
+	/**
+	 * Cancel an unpaid renewal order. Returns false when a payment for it has no final
+	 * result yet. The payment lock keeps an approval request from starting meanwhile.
+	 */
+	private static function close_renewal_order( int $order_id, string $note ): bool {
+		if ( ! MMGWC_Payment_Verifier::acquire_order_lock( $order_id ) ) {
+			return false;
+		}
+		try {
+			$order = MMGWC_Payment_Context::fresh_order( $order_id );
+			if ( self::is_payment_unresolved( $order ) ) {
+				return false;
+			}
+			if ( $order && ! $order->is_paid() && in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true ) ) {
+				$order->update_status( 'cancelled', $note );
+			}
+			return true;
+		} finally {
+			MMGWC_Payment_Verifier::release_order_lock( $order_id );
+		}
+	}
+
+	/**
+	 * Whether MMG may still settle a payment for this renewal order, or staff must
+	 * review one. Staff settle it by completing or cancelling the order.
+	 */
+	private static function is_payment_unresolved( $order ): bool {
+		if ( ! $order || $order->is_paid() || ! in_array( (string) $order->get_status(), array( 'pending', 'failed', 'on-hold' ), true ) ) {
+			return false;
+		}
+		return $order->get_status() === 'on-hold'
+			|| (string) $order->get_meta( MMGWC_META_REVIEW_TXN_ID ) !== ''
+			|| in_array( (string) $order->get_meta( MMGWC_META_INITIATED_STATUS ), array( 'initiating', 'pending', 'initiation_uncertain', 'verification_failed', 'review', 'payment_confirmed_review' ), true );
+	}
+
+	/**
+	 * Whether the customer must wait for the result of a renewal payment.
+	 */
+	public static function is_renewal_payment_waiting( int $subscription_id ): bool {
+		$sub = self::get_subscription( $subscription_id );
+		$order_id = is_array( $sub ) ? absint( $sub['renewal_order_id'] ?? 0 ) : 0;
+		return $order_id > 0 && self::is_payment_unresolved( wc_get_order( $order_id ) );
+	}
+
 	private static function reusable_renewal_order_id( array $sub, int $expiry_days ): int {
 		$order_id = absint( $sub['renewal_order_id'] ?? 0 );
 		if ( $order_id <= 0 ) {
 			return 0;
 		}
 		$order = wc_get_order( $order_id );
-		if ( ! $order || $order->is_paid() || ! in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true ) || ! self::is_active_renewal_order( $order ) ) {
+		if ( ! $order || $order->is_paid() || ! in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true ) || self::is_payment_unresolved( $order ) || ! self::is_active_renewal_order( $order ) ) {
 			return 0;
 		}
 		$created_at = isset( $sub['renewal_order_created_at'] ) ? (string) $sub['renewal_order_created_at'] : '';
@@ -1030,8 +1083,7 @@ public static function set_lock_price( int $subscription_id, bool $lock ): void 
 						$pid = absint( $item->get_product_id() );
 						$vid = absint( $item->get_variation_id() );
 						if ( $pid === absint( $sub['product_id'] ) && ( $vid === absint( $sub['variation_id'] ) || absint( $sub['variation_id'] ) === 0 ) ) {
-							$line_total = (float) $item->get_total();
-							$locked = $qty > 0 ? ( $line_total / $qty ) : $line_total;
+							$locked = (float) $item->get_subtotal() / max( 1, absint( $item->get_quantity() ) );
 							break;
 						}
 					}

@@ -28,11 +28,22 @@ define( 'MINUTE_IN_SECONDS', 60 );
 function set_site_transient( string $key, $value, int $ttl = 0 ): bool { return true; }
 function plugin_basename( string $file ): string { global $basename_override; return $basename_override ?? basename( $file ); }
 function trailingslashit( string $path ): string { return rtrim( $path, '/' ) . '/'; }
-function apply_filters( string $hook, $value ) { return $value; }
+function apply_filters( string $hook, $value ) {
+	global $release_keys;
+	return $hook === 'mmgwc_update_public_keys' && isset( $release_keys ) ? $release_keys : $value;
+}
 function add_filter( ...$args ): void {}
 function add_action( ...$args ): void {}
 function home_url( string $path = '/' ): string { return 'https://store.example' . $path; }
-function wp_safe_remote_get( string $url, array $args = array() ) { return new WP_Error( 'offline', 'Network unavailable in the unit test.' ); }
+function wp_safe_remote_get( string $url, array $args = array() ) {
+	global $responses;
+	return isset( $responses[ $url ] ) ? array( 'body' => $responses[ $url ] ) : new WP_Error( 'offline', 'Network unavailable in the unit test.' );
+}
+function wp_remote_retrieve_response_code( $response ): int { return 200; }
+function wp_remote_retrieve_body( $response ): string { return $response['body']; }
+function wp_parse_url( string $url, int $part = -1 ) { return parse_url( $url, $part ); }
+function esc_url_raw( string $url ): string { return $url; }
+function esc_html( string $text ): string { return $text; }
 function download_url( string $url, int $timeout = 300 ) {
 	global $download_contents, $download_count;
 	$download_count++;
@@ -60,11 +71,20 @@ function updater_check( bool $condition, string $message ): void {
 	}
 }
 
+$key_pair = sodium_crypto_sign_keypair();
+$release_keys = array( base64_encode( sodium_crypto_sign_publickey( $key_pair ) ) );
+function updater_sign( string $version, string $contents ): string {
+	global $key_pair;
+	return base64_encode( sodium_crypto_sign_detached( "mmg-checkout-woocommerce\n{$version}\n" . hash( 'sha256', $contents ) . "\n", sodium_crypto_sign_secretkey( $key_pair ) ) );
+}
+
 $package = 'https://github.com/Revamped-GY/MMG-Checkout-Woocommerce-Guyana/releases/download/v2.16.0/mmg-checkout-woocommerce-v2.16.0.zip';
 $download_contents = 'verified plugin package';
 $remote_info = (object) array(
 	'download_url' => $package,
+	'version' => '2.16.0',
 	'package_sha256' => hash( 'sha256', $download_contents ),
+	'package_signature' => updater_sign( '2.16.0', $download_contents ),
 	'source' => 'github',
 );
 $result = MMGWC_Updater::download_verified_package( false, $package, null, array() );
@@ -73,11 +93,30 @@ if ( is_string( $result ) && is_file( $result ) ) {
 	unlink( $result );
 }
 
-$remote_info->package_sha256 = str_repeat( '0', 64 );
+$download_contents = 'changed plugin package';
 $result = MMGWC_Updater::download_verified_package( false, $package, null, array() );
+$download_contents = 'verified plugin package';
 updater_check( is_wp_error( $result ) && $result->get_error_code() === 'mmgwc_update_hash_mismatch', 'A mismatched package is rejected before installation.' );
 
 $before = $download_count;
+$signed_info = clone $remote_info;
+$unsigned = array(
+	'A package without a signature' => array( 'package_signature' => '' ),
+	'A checksum the release key did not sign' => array( 'package_sha256' => str_repeat( '0', 64 ) ),
+	'An old signed package offered as a new version' => array( 'version' => '9.0.0' ),
+	'A signature that is not valid base64' => array( 'package_signature' => 'not a signature' ),
+);
+foreach ( $unsigned as $label => $change ) {
+	$remote_info = (object) array_merge( (array) $signed_info, $change );
+	$result = MMGWC_Updater::download_verified_package( false, $package, null, array() );
+	updater_check( is_wp_error( $result ) && $result->get_error_code() === 'mmgwc_update_signature_invalid', $label . ' is refused.' );
+}
+$remote_info = $signed_info;
+$saved_keys = $release_keys;
+$release_keys = null;
+$result = MMGWC_Updater::download_verified_package( false, $package, null, array() );
+updater_check( is_wp_error( $result ) && $result->get_error_code() === 'mmgwc_update_signature_invalid', 'A package signed with another key is refused.' );
+$release_keys = $saved_keys;
 $remote_info->package_sha256 = '';
 $result = MMGWC_Updater::download_verified_package( false, $package, null, array() );
 updater_check( is_wp_error( $result ) && $result->get_error_code() === 'mmgwc_update_hash_missing', 'A GitHub release without a valid checksum fails closed.' );
@@ -107,6 +146,41 @@ updater_check( ! is_file( $predownloaded ), 'A rejected pre-downloaded package i
 $remote_info = false;
 $result = MMGWC_Updater::download_verified_package( false, 'https://example.com/unrelated.zip', null, array( 'plugin' => 'other/other.php' ) );
 updater_check( $result === false, 'Packages for other plugins remain untouched.' );
+
+// Release information is offered only with a valid signature.
+$responses = array();
+$zip_name = 'mmg-checkout-woocommerce-v3.0.0.zip';
+$base = 'https://github.com/Revamped-GY/MMG-Checkout-Woocommerce-Guyana/releases/download/v3.0.0/';
+$publish = static function ( array $names, string $signature ) use ( &$responses, $zip_name, $base ): void {
+	$assets = array();
+	foreach ( $names as $name ) {
+		$assets[] = array( 'name' => $name, 'browser_download_url' => $base . $name );
+	}
+	$responses = array(
+		'https://api.github.com/repos/Revamped-GY/MMG-Checkout-Woocommerce-Guyana/releases/latest' => json_encode( array( 'tag_name' => 'v3.0.0', 'assets' => $assets ) ),
+		$base . $zip_name . '.sha256' => hash( 'sha256', 'three' ) . '  ' . $zip_name,
+		$base . $zip_name . '.sig' => $signature . "\n",
+	);
+};
+$fetch = new ReflectionMethod( MMGWC_Updater::class, 'fetch_from_github' );
+$fetch->setAccessible( true );
+$all_names = array( $zip_name, $zip_name . '.sha256', $zip_name . '.sig' );
+$publish( $all_names, updater_sign( '3.0.0', 'three' ) );
+$info = $fetch->invoke( null );
+updater_check( is_object( $info ) && $info->version === '3.0.0' && $info->package_signature === updater_sign( '3.0.0', 'three' ), 'A signed GitHub release is offered.' );
+$publish( $all_names, updater_sign( '3.0.0', 'other' ) );
+updater_check( $fetch->invoke( null ) === false, 'A GitHub release with a signature for another package is not offered.' );
+$publish( array( $zip_name, $zip_name . '.sha256' ), '' );
+updater_check( $fetch->invoke( null ) === false, 'A GitHub release without a signature is not offered.' );
+
+$manifest = new ReflectionMethod( MMGWC_Updater::class, 'fetch_from_json_manifest' );
+$manifest->setAccessible( true );
+$manifest_data = array( 'version' => '3.0.0', 'download_url' => 'https://updates.example/' . $zip_name, 'package_sha256' => hash( 'sha256', 'three' ), 'package_signature' => updater_sign( '3.0.0', 'three' ) );
+$responses['https://updates.example/info.json'] = json_encode( $manifest_data );
+updater_check( is_object( $manifest->invoke( null, 'https://updates.example/info.json' ) ), 'A signed update file is offered.' );
+unset( $manifest_data['package_signature'] );
+$responses['https://updates.example/info.json'] = json_encode( $manifest_data );
+updater_check( $manifest->invoke( null, 'https://updates.example/info.json' ) === false, 'An update file without a signature is not offered.' );
 
 // Folder handling during an update.
 final class Test_Filesystem {
