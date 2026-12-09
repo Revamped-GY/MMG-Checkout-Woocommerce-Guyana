@@ -128,9 +128,11 @@ MMGWC_Maintenance::init();
 MMGWC_Checkout_Compat::init();
 
 // Encrypt credentials on every save, including saves through the WooCommerce
-// REST API and other plugins.
+// REST API and other plugins. Saves through WooCommerce's newer settings API
+// also keep the fields the user may not change.
+add_filter( 'rest_request_before_callbacks', array( 'MMGWC_Settings', 'watch_rest_request' ), 10, 3 );
 add_filter( 'pre_update_option_' . MMGWC_SETTINGS_OPTION_KEY, function( $value ) {
-	return is_array( $value ) ? MMGWC_Settings::encrypt_protected( $value ) : $value;
+	return is_array( $value ) ? MMGWC_Settings::encrypt_protected( MMGWC_Settings::guard_direct_save( $value ) ) : $value;
 } );
 
 // The REST API lists every gateway setting. Credentials never leave the site.

@@ -344,6 +344,30 @@ final class MMGWC_Settings {
 	}
 
 	/**
+	 * WooCommerce's newer settings API (REST v4 and the new Payments page) saves
+	 * gateway settings without the filter the older routes use. While one of
+	 * those requests runs, the option filter applies the same field locks.
+	 */
+	private static $guard_rest_save = false;
+
+	public static function watch_rest_request( $response, $handler = null, $request = null ) {
+		if ( $request instanceof WP_REST_Request
+			&& strtoupper( (string) $request->get_method() ) !== 'GET'
+			&& preg_match( '#^/(wc/v4/settings/payment-gateways|wc-admin/settings/payments)(/|$)#', (string) $request->get_route() ) === 1 ) {
+			self::$guard_rest_save = true;
+		}
+		return $response;
+	}
+
+	/**
+	 * Option filter: keep locked fields when a WooCommerce settings API request
+	 * writes the settings directly.
+	 */
+	public static function guard_direct_save( $value ) {
+		return self::$guard_rest_save && is_array( $value ) ? self::keep_locked_fields( $value, self::get_all() ) : $value;
+	}
+
+	/**
 	 * Final step of every save made through WooCommerce (its Payments screen and
 	 * REST API): keep locked fields and encrypt protected values.
 	 */

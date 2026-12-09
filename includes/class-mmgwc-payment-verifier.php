@@ -195,8 +195,9 @@ final class MMGWC_Payment_Verifier {
 			}
 			// Staff, a stock check or another plugin can put an order on hold while the
 			// customer is paying. MMG has taken the money, so the payment still counts,
-			// as it does for app approval.
-			if ( $order_status !== 'on-hold' ) {
+			// as it does for app approval. An order that was paid before it went on hold
+			// is not paid again.
+			if ( $order_status !== 'on-hold' || self::was_paid_before( $order ) ) {
 				return self::failure( 'unexpected_order_state', 'The order no longer expects this payment.' );
 			}
 		}
@@ -367,7 +368,13 @@ final class MMGWC_Payment_Verifier {
 				}
 				return self::settlement_review( $transaction_id );
 			}
-			if ( $verification_payment_method !== 'mmg_initiated' || $processed_transaction_id !== '' ) {
+			// A hosted checkout order put on hold while the customer paid, as in
+			// verify_hosted_callback().
+			$checkout_on_hold = $verification_payment_method === 'mmg_checkout'
+				&& ! $payment_method_changed
+				&& $order_status === 'on-hold'
+				&& ! self::was_paid_before( $order );
+			if ( ! $checkout_on_hold && ( $verification_payment_method !== 'mmg_initiated' || $processed_transaction_id !== '' ) ) {
 				return self::failure( 'unexpected_order_state', 'The order no longer expects this payment.' );
 			}
 		}
@@ -380,6 +387,14 @@ final class MMGWC_Payment_Verifier {
 		}
 
 		return self::success( $transaction_id, false );
+	}
+
+	/**
+	 * Whether WooCommerce recorded a payment date for the order. An order that
+	 * was paid and then put on hold keeps that date.
+	 */
+	public static function was_paid_before( WC_Order $order ): bool {
+		return method_exists( $order, 'get_date_paid' ) && $order->get_date_paid() !== null;
 	}
 
 	public static function callback_record( array $response ): array {

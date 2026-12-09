@@ -276,4 +276,25 @@ $saved = MMGWC_Settings::filter_woocommerce_save( $attempt );
 credential_check( $saved['mode'] === 'sandbox' && $saved['live_merchant_id'] === '999', 'An administrator can change account details.' );
 credential_check( MMGWC_Secure_Store::decrypt( $saved['live_private_key'] ) === 'attacker-private-key', 'Keys an administrator saves through WooCommerce are encrypted.' );
 
+// WooCommerce's newer settings API writes the option directly.
+if ( ! class_exists( 'WP_REST_Request' ) ) {
+	class WP_REST_Request {
+		private $method;
+		private $route;
+		public function __construct( string $method, string $route ) { $this->method = $method; $this->route = $route; }
+		public function get_method(): string { return $this->method; }
+		public function get_route(): string { return $this->route; }
+	}
+}
+$GLOBALS['mmgwc_test_user'] = 'settings';
+$direct = MMGWC_Settings::guard_direct_save( $attempt );
+credential_check( $direct['live_merchant_id'] === '999', 'Option writes outside a WooCommerce settings request are left alone, so internal saves still work.' );
+MMGWC_Settings::watch_rest_request( null, null, new WP_REST_Request( 'GET', '/wc/v4/settings/payment-gateways/mmg_checkout' ) );
+$direct = MMGWC_Settings::guard_direct_save( $attempt );
+credential_check( $direct['live_merchant_id'] === '999', 'Reading gateway settings through REST v4 does not start the guard.' );
+MMGWC_Settings::watch_rest_request( null, null, new WP_REST_Request( 'PUT', '/wc/v4/settings/payment-gateways/mmg_checkout' ) );
+$direct = MMGWC_Settings::guard_direct_save( $attempt );
+credential_check( $direct['mode'] === 'live' && $direct['live_merchant_id'] === '111' && $direct['live_private_key'] === $stored_key, 'Staff with MMG Settings access cannot change account details through REST v4.' );
+credential_check( $direct['title'] === 'Changed', 'Staff with MMG Settings access can change checkout options through REST v4.' );
+
 echo 'Credential settings assertions passed: ' . $GLOBALS['mmgwc_test_checks'] . PHP_EOL;

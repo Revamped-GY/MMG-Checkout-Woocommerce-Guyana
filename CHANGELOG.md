@@ -16,7 +16,7 @@ All notable changes to MMG Checkout for WooCommerce are recorded here. The forma
 
 ### Fixed
 
-- An MMG payment for an order put on hold during payment completes the order. It was left unpaid before.
+- An MMG payment for an order put on hold during payment completes the order. It was left unpaid before. A repeated payment response for an order that was paid and then put on hold does not mark it paid again.
 - A payment response that arrives while its order is busy is retried for up to a day. It went to manual review after eight tries before.
 - The Importer refuses key files that cannot be read. A damaged key was saved before and stopped every MMG checkout.
 - A damaged checkout record no longer stops the daily clean-up of old records.

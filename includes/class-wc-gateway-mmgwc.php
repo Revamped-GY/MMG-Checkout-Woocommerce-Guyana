@@ -1441,7 +1441,10 @@ private function maybe_migrate_checkout_urls(): void {
 
 			// The customer reloaded the return page of a payment that is already recorded.
 			$processed_transaction_id = trim( (string) $order->get_meta( MMGWC_META_PROCESSED_TXN_ID ) );
-			if ( $type === 'success' && $txn_id !== '' && hash_equals( $processed_transaction_id, $txn_id ) && ( $order->is_paid() || $order->get_status() === 'refunded' ) ) {
+			$already_recorded = $order->is_paid()
+				|| $order->get_status() === 'refunded'
+				|| ( $order->get_status() === 'on-hold' && MMGWC_Payment_Verifier::was_paid_before( $order ) );
+			if ( $type === 'success' && $txn_id !== '' && hash_equals( $processed_transaction_id, $txn_id ) && $already_recorded ) {
 				return $this->get_return_url( $order );
 			}
 
@@ -1600,7 +1603,7 @@ private function maybe_migrate_checkout_urls(): void {
 								$verification_source === 'hosted_callback'
 									? sprintf( 'MMG payment confirmed by the encrypted Checkout Response. Transaction ID: %s. ', $verified_txn_id )
 										. ( $lookup_configured
-											? 'MMG Transaction Lookup did not answer, so the amount was not confirmed with MMG.'
+											? 'MMG Transaction Lookup gave no final answer, so the amount was not confirmed with MMG.'
 											: 'MMG Transaction Lookup is not set up, so the amount was not confirmed with MMG.' )
 										. ' Check the amount in the MMG merchant portal before you send the order.'
 									: sprintf( 'MMG payment confirmed by authenticated Transaction Lookup. Transaction ID: %s', $verified_txn_id )
