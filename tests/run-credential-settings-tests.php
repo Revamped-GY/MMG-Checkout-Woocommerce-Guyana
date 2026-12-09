@@ -296,5 +296,22 @@ MMGWC_Settings::watch_rest_request( null, null, new WP_REST_Request( 'PUT', '/wc
 $direct = MMGWC_Settings::guard_direct_save( $attempt );
 credential_check( $direct['mode'] === 'live' && $direct['live_merchant_id'] === '111' && $direct['live_private_key'] === $stored_key, 'Staff with MMG Settings access cannot change account details through REST v4.' );
 credential_check( $direct['title'] === 'Changed', 'Staff with MMG Settings access can change checkout options through REST v4.' );
+$reset_guard = function () {
+	$property = new ReflectionProperty( 'MMGWC_Settings', 'guard_rest_save' );
+	$property->setAccessible( true );
+	$property->setValue( null, false );
+};
+$reset_guard();
+MMGWC_Settings::watch_rest_request( null, null, new WP_REST_Request( 'post', '//WC/V4/Settings/Payment-Gateways/mmg_checkout' ) );
+$direct = MMGWC_Settings::guard_direct_save( $attempt );
+credential_check( $direct['live_merchant_id'] === '111', 'A REST v4 route in other letter case still starts the guard, as WordPress matches routes without case.' );
+$reset_guard();
+MMGWC_Settings::watch_rest_request( null, null, new WP_REST_Request( 'POST', '/wc-admin/settings/payments/providers/mmg_initiated/toggle' ) );
+$GLOBALS['mmgwc_test_user'] = 'none';
+$toggle = $attempt;
+$toggle['initiated_enabled'] = 'yes';
+$direct = MMGWC_Settings::guard_direct_save( $toggle );
+credential_check( $direct['initiated_enabled'] === 'yes' && $direct['title'] === 'MMG', 'Staff without MMG Settings access can turn MMG Initiated on or off, and change nothing else.' );
+$reset_guard();
 
 echo 'Credential settings assertions passed: ' . $GLOBALS['mmgwc_test_checks'] . PHP_EOL;

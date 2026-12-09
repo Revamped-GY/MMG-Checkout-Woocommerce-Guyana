@@ -267,6 +267,19 @@ $lookup_paid_on_hold_order->set_status( 'on-hold' );
 $lookup_paid_on_hold_order->set_date_paid( new DateTimeImmutable( '2026-12-01 10:00:00' ) );
 $result = MMGWC_Payment_Verifier::verify_callback( $lookup_paid_on_hold_order, base_response(), base_lookup(), base_config() );
 check_code( $result, 'unexpected_order_state', 'A replayed response confirmed by Transaction Lookup does not pay again an order that was paid and then put on hold.' );
+$second_response = base_response();
+$second_response['transactionId'] = '20373216965995';
+$second_payment_order = new WC_Order( 65, base_meta(), false, false );
+$second_payment_order->set_status( 'on-hold' );
+$second_payment_order->set_date_paid( new DateTimeImmutable( '2026-12-01 10:00:00' ) );
+$result = MMGWC_Payment_Verifier::verify_hosted_callback( $second_payment_order, $second_response, $hosted_only_config );
+check( ! empty( $result['settlement_verified'] ) && empty( $result['valid'] ), 'A new MMG payment for an order paid another way and then put on hold goes to review as a possible second payment.' );
+$second_lookup = base_lookup();
+foreach ( array( 'transactionReference', 'transactionReceipt', 'executionId' ) as $lookup_key ) {
+	$second_lookup[ $lookup_key ] = '20373216965995';
+}
+$result = MMGWC_Payment_Verifier::verify_callback( $second_payment_order, $second_response, $second_lookup, base_config() );
+check( ! empty( $result['settlement_verified'] ) && empty( $result['valid'] ), 'The Transaction Lookup path also sends that second payment to review.' );
 
 $newer_meta = base_meta();
 $newer_meta[ MMGWC_META_MERCHANT_TXN_ID ] = '42-1788120099-ffffffffffffffffffffffffffffffff';

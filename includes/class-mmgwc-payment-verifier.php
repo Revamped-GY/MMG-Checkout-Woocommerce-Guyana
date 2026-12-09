@@ -195,10 +195,13 @@ final class MMGWC_Payment_Verifier {
 			}
 			// Staff, a stock check or another plugin can put an order on hold while the
 			// customer is paying. MMG has taken the money, so the payment still counts,
-			// as it does for app approval. An order that was paid before it went on hold
-			// is not paid again.
-			if ( $order_status !== 'on-hold' || self::was_paid_before( $order ) ) {
+			// as it does for app approval.
+			if ( $order_status !== 'on-hold' ) {
 				return self::failure( 'unexpected_order_state', 'The order no longer expects this payment.' );
+			}
+			$held_after_payment = self::held_after_payment( $order, $processed_transaction_id, $transaction_id, $transaction_scope );
+			if ( $held_after_payment !== null ) {
+				return $held_after_payment;
 			}
 		}
 
@@ -370,10 +373,13 @@ final class MMGWC_Payment_Verifier {
 			}
 			// A hosted checkout order put on hold while the customer paid, as in
 			// verify_hosted_callback().
-			$checkout_on_hold = $verification_payment_method === 'mmg_checkout'
-				&& ! $payment_method_changed
-				&& $order_status === 'on-hold'
-				&& ! self::was_paid_before( $order );
+			$checkout_on_hold = $verification_payment_method === 'mmg_checkout' && $order_status === 'on-hold';
+			if ( $checkout_on_hold ) {
+				$held_after_payment = self::held_after_payment( $order, $processed_transaction_id, $transaction_id, $transaction_scope );
+				if ( $held_after_payment !== null ) {
+					return $held_after_payment;
+				}
+			}
 			if ( ! $checkout_on_hold && ( $verification_payment_method !== 'mmg_initiated' || $processed_transaction_id !== '' ) ) {
 				return self::failure( 'unexpected_order_state', 'The order no longer expects this payment.' );
 			}
@@ -395,6 +401,24 @@ final class MMGWC_Payment_Verifier {
 	 */
 	public static function was_paid_before( WC_Order $order ): bool {
 		return method_exists( $order, 'get_date_paid' ) && $order->get_date_paid() !== null;
+	}
+
+	/**
+	 * An on-hold order that WooCommerce already recorded as paid. The same MMG
+	 * payment is not recorded again; a different one goes to the store's review
+	 * as a possible second payment. Returns null for an order never paid.
+	 */
+	private static function held_after_payment( WC_Order $order, string $processed_transaction_id, string $transaction_id, string $transaction_scope ): ?array {
+		if ( ! self::was_paid_before( $order ) ) {
+			return null;
+		}
+		if ( $processed_transaction_id !== '' && hash_equals( $processed_transaction_id, $transaction_id ) ) {
+			return self::failure( 'unexpected_order_state', 'This MMG payment is already recorded on the order.' );
+		}
+		if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id() ) ) {
+			return self::failure( 'transaction_reused', 'The MMG transaction ID is already claimed by another order.' );
+		}
+		return self::settlement_review( $transaction_id );
 	}
 
 	public static function callback_record( array $response ): array {

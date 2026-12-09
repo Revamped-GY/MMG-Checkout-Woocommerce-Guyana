@@ -330,7 +330,9 @@ final class MMGWC_Settings {
 		$can_account = self::can_change_account();
 		foreach ( array_unique( array_merge( array_keys( $settings ), array_keys( $stored ) ) ) as $key ) {
 			$key = (string) $key;
-			$locked = $can_settings ? ( ! $can_account && self::is_account_field( $key ) ) : $key !== 'enabled';
+			// WooCommerce lets its staff turn payment methods on and off. MMG
+			// Initiated keeps its switch in this option too.
+			$locked = $can_settings ? ( ! $can_account && self::is_account_field( $key ) ) : ! in_array( $key, array( 'enabled', 'initiated_enabled' ), true );
 			if ( ! $locked ) {
 				continue;
 			}
@@ -353,7 +355,7 @@ final class MMGWC_Settings {
 	public static function watch_rest_request( $response, $handler = null, $request = null ) {
 		if ( $request instanceof WP_REST_Request
 			&& strtoupper( (string) $request->get_method() ) !== 'GET'
-			&& preg_match( '#^/(wc/v4/settings/payment-gateways|wc-admin/settings/payments)(/|$)#', (string) $request->get_route() ) === 1 ) {
+			&& preg_match( '#^/+(wc/v4/settings/payment-gateways|wc-admin/settings/payments)(/|$)#i', (string) $request->get_route() ) === 1 ) {
 			self::$guard_rest_save = true;
 		}
 		return $response;
