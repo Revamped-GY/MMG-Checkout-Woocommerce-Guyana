@@ -26,6 +26,7 @@ function wp_unslash( $value ) {
 	return $value;
 }
 
+require dirname( __DIR__ ) . '/includes/class-mmgwc-settings.php';
 require dirname( __DIR__ ) . '/includes/admin/class-mmgwc-importer.php';
 
 $tests = 0;
@@ -117,10 +118,26 @@ importer_check( $posted === array( 'password' => 'posted-password' ), 'Blank man
 $_POST = array();
 
 $cfg = "[DEFAULT]\nmerchant=Test Merchant\nmerchant_msisdn=6991234\nsecret_key=hosted-secret\nclientId=hosted-client\n";
-$public_pem = "-----BEGIN PUBLIC KEY-----\nTEST\n-----END PUBLIC KEY-----";
-$private_pem = "-----BEGIN PRIVATE KEY-----\nTEST\n-----END PRIVATE KEY-----";
+$key_pair = openssl_pkey_new( array( 'private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA ) );
+openssl_pkey_export( $key_pair, $private_pem );
+$public_pem = (string) openssl_pkey_get_details( $key_pair )['key'];
 $combined = importer_call( 'prepare_import', array( 'live', $cfg, $public_pem, $private_pem, $live_environment, array() ) );
 importer_check( isset( $combined['changes']['live_merchant_id'], $combined['changes']['live_api_key'] ), 'One package can import hosted and Merchant Initiated values together.' );
+
+$stub_public = "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----";
+$stub_private = "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----";
+importer_expect_exception(
+	static function () use ( $cfg, $stub_public, $private_pem ): void {
+		importer_call( 'prepare_import', array( 'live', $cfg, $stub_public, $private_pem, '', array() ) );
+	},
+	'A public key with only the BEGIN and END lines is rejected.'
+);
+importer_expect_exception(
+	static function () use ( $cfg, $public_pem, $stub_private ): void {
+		importer_call( 'prepare_import', array( 'live', $cfg, $public_pem, $stub_private, '', array() ) );
+	},
+	'A private key with only the BEGIN and END lines is rejected.'
+);
 
 importer_expect_exception(
 	static function () use ( $cfg, $public_pem ): void {

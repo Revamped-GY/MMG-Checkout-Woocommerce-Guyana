@@ -35,7 +35,7 @@ You will get an acknowledgement within five working days. If the issue is confir
 
 - Keep `MMGWC_LIVE_PRIVATE_KEY` and the other live credentials out of the database where possible by defining them as constants in `wp-config.php`. The Diagnostics page lists every supported constant.
 - Run WordPress and WooCommerce on the latest stable releases. Keep PHP on a supported branch.
-- Limit which roles can access the Importer, Logs, Features Manager and Role Manager pages. Only administrators can change who has this access.
+- Limit which roles can open Settings, Logs, Support bundle, Features and Staff access. Only administrators can give that access, change the MMG account details or use the Importer.
 - Review the access tokens, webhook secrets and API credentials any other plugin holds. Compromise of a different plugin can still expose payment data on the same site.
 
 ## What the plugin already does
@@ -44,7 +44,8 @@ You will get an acknowledgement within five working days. If the issue is confir
 - Never logs raw tokens, secret keys or PEM blocks. The logger redacts known sensitive keys, bearer headers and PEM blocks recursively.
 - Verifies the host of the update package, refuses non-HTTPS download URLs and requires the exact release ZIP name.
 - Requires and verifies the update package SHA-256 and an Ed25519 release signature before WordPress can unpack or install it. The private key is not stored on GitHub or on a web server.
-- For hosted checkout, accepts the documented decrypted Checkout Response only when its random per-checkout merchant transaction ID, credential mode, MMG transaction ID and immutable order and merchant snapshot all match. Optional Transaction Lookup is also required to match when it reports a final transaction state.
+- Lets only administrators change the MMG account details (payment mode, merchant and client IDs, keys, MMG addresses and API credentials), on the plugin's pages and through WooCommerce's Payments screen and REST API.
+- For hosted checkout, accepts the documented decrypted Checkout Response only when its random per-checkout merchant transaction ID, credential mode, MMG transaction ID and immutable order and merchant snapshot all match. Optional Transaction Lookup is also required to match when it reports a final transaction state. The Checkout Response does not state the amount, so without a Lookup answer the order note asks staff to check the amount in the MMG merchant portal.
 - For Merchant Initiated checkout, keeps the order unpaid until Transaction Lookup matches the immutable amount, currency, merchant, mode and transaction identifiers and reports a completed payment.
 - Returns a single generic error for any decryption failure to avoid oracle leakage.
 - Uses POST plus a nonce or an exact order-key capability for state-changing customer and admin actions, so authorisation values do not leak in referer or browser history.

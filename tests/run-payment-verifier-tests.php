@@ -30,6 +30,7 @@ final class WC_Order {
 	private $paid;
 	private $status;
 	private $meta;
+	private $date_paid = null;
 
 	public function __construct( int $id, array $meta, bool $needs_payment = true, bool $paid = false ) {
 		$this->id = $id;
@@ -50,12 +51,14 @@ final class WC_Order {
 	public function is_paid(): bool { return $this->paid; }
 	public function get_status(): string { return $this->status; }
 	public function get_meta( string $key ) { return $this->meta[ $key ] ?? ''; }
+	public function get_date_paid() { return $this->date_paid; }
 
 	public function set_payment_method( string $payment_method ): void { $this->payment_method = $payment_method; }
 	public function set_total( string $total ): void { $this->total = $total; }
 	public function set_currency( string $currency ): void { $this->currency = $currency; }
 	public function set_status( string $status ): void { $this->status = $status; }
 	public function set_meta( string $key, string $value ): void { $this->meta[ $key ] = $value; }
+	public function set_date_paid( $date ): void { $this->date_paid = $date; }
 }
 
 $orders_by_meta = array();
@@ -230,6 +233,53 @@ $hosted_changed_order = new WC_Order( 42, base_meta() );
 $hosted_changed_order->set_total( '600.00' );
 $result = MMGWC_Payment_Verifier::verify_hosted_callback( $hosted_changed_order, base_response(), $hosted_only_config );
 check_code( $result, 'order_changed', 'A hosted response cannot pay an order whose total changed after checkout started.' );
+
+$hosted_on_hold_response = base_response();
+$hosted_on_hold_response['transactionId'] = '20373216965990';
+$hosted_on_hold_order = new WC_Order( 60, base_meta(), false, false );
+$hosted_on_hold_order->set_status( 'on-hold' );
+$result = MMGWC_Payment_Verifier::verify_hosted_callback( $hosted_on_hold_order, $hosted_on_hold_response, $hosted_only_config );
+check( ! empty( $result['valid'] ) && empty( $result['idempotent'] ), 'A hosted payment completes an order put on hold while the customer paid.' );
+$hosted_on_hold_meta = base_meta();
+$hosted_on_hold_meta[ MMGWC_META_PROCESSED_TXN_ID ] = '20373216965991';
+$hosted_other_payment_order = new WC_Order( 61, $hosted_on_hold_meta, false, false );
+$hosted_other_payment_order->set_status( 'on-hold' );
+$result = MMGWC_Payment_Verifier::verify_hosted_callback( $hosted_other_payment_order, $hosted_on_hold_response, $hosted_only_config );
+check_code( $result, 'different_transaction_processed', 'An on-hold order that records a different MMG payment is not paid again.' );
+$hosted_retry_meta = base_meta();
+$hosted_retry_meta[ MMGWC_META_PROCESSED_TXN_ID ] = '20373216965990';
+$hosted_retry_order = new WC_Order( 60, $hosted_retry_meta, false, false );
+$hosted_retry_order->set_status( 'on-hold' );
+$result = MMGWC_Payment_Verifier::verify_hosted_callback( $hosted_retry_order, $hosted_on_hold_response, $hosted_only_config );
+check( ! empty( $result['valid'] ), 'A hosted payment recorded but not yet completed on an on-hold order can still complete.' );
+$hosted_retry_order->set_date_paid( new DateTimeImmutable( '2026-12-01 10:00:00' ) );
+$result = MMGWC_Payment_Verifier::verify_hosted_callback( $hosted_retry_order, $hosted_on_hold_response, $hosted_only_config );
+check_code( $result, 'unexpected_order_state', 'A replayed hosted response does not pay again an order that was paid and then put on hold.' );
+
+$lookup_on_hold_order = new WC_Order( 42, base_meta(), false, false );
+$lookup_on_hold_order->set_status( 'on-hold' );
+$result = MMGWC_Payment_Verifier::verify_callback( $lookup_on_hold_order, base_response(), base_lookup(), base_config() );
+check( ! empty( $result['valid'] ) && empty( $result['idempotent'] ), 'A payment confirmed by Transaction Lookup completes an order put on hold while the customer paid.' );
+$lookup_on_hold_meta = base_meta();
+$lookup_on_hold_meta[ MMGWC_META_PROCESSED_TXN_ID ] = '20373216965979';
+$lookup_paid_on_hold_order = new WC_Order( 42, $lookup_on_hold_meta, false, false );
+$lookup_paid_on_hold_order->set_status( 'on-hold' );
+$lookup_paid_on_hold_order->set_date_paid( new DateTimeImmutable( '2026-12-01 10:00:00' ) );
+$result = MMGWC_Payment_Verifier::verify_callback( $lookup_paid_on_hold_order, base_response(), base_lookup(), base_config() );
+check_code( $result, 'unexpected_order_state', 'A replayed response confirmed by Transaction Lookup does not pay again an order that was paid and then put on hold.' );
+$second_response = base_response();
+$second_response['transactionId'] = '20373216965995';
+$second_payment_order = new WC_Order( 65, base_meta(), false, false );
+$second_payment_order->set_status( 'on-hold' );
+$second_payment_order->set_date_paid( new DateTimeImmutable( '2026-12-01 10:00:00' ) );
+$result = MMGWC_Payment_Verifier::verify_hosted_callback( $second_payment_order, $second_response, $hosted_only_config );
+check( ! empty( $result['settlement_verified'] ) && empty( $result['valid'] ), 'A new MMG payment for an order paid another way and then put on hold goes to review as a possible second payment.' );
+$second_lookup = base_lookup();
+foreach ( array( 'transactionReference', 'transactionReceipt', 'executionId' ) as $lookup_key ) {
+	$second_lookup[ $lookup_key ] = '20373216965995';
+}
+$result = MMGWC_Payment_Verifier::verify_callback( $second_payment_order, $second_response, $second_lookup, base_config() );
+check( ! empty( $result['settlement_verified'] ) && empty( $result['valid'] ), 'The Transaction Lookup path also sends that second payment to review.' );
 
 $newer_meta = base_meta();
 $newer_meta[ MMGWC_META_MERCHANT_TXN_ID ] = '42-1788120099-ffffffffffffffffffffffffffffffff';

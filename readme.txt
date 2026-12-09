@@ -4,7 +4,7 @@ Tags: mmg, guyana, payment gateway, mobile money, woocommerce
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.19.0
+Stable tag: 2.19.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -80,6 +80,14 @@ Keys and passwords are encrypted in your WordPress database. You can also set th
 
 == Changelog ==
 
+= 2.19.1 =
+
+* Security: only administrators can change the MMG account details, including through WooCommerce's Payments screen and REST API.
+* The Importer is for administrators only. It now refuses key files that cannot be read.
+* Without MMG Transaction Lookup, the order note asks staff to check the amount in the MMG merchant portal.
+* An MMG payment for an order put on hold during payment now completes the order.
+* Payment responses that wait for a busy order are retried instead of going to manual review.
+
 = 2.19.0 =
 
 * Every MMG Checkout admin page uses the design of the settings page and works on phones.
@@ -151,6 +159,9 @@ Keys and passwords are encrypted in your WordPress database. You can also set th
 Older versions are listed in the [full changelog](https://github.com/Revamped-GY/MMG-Checkout-Woocommerce-Guyana/blob/main/CHANGELOG.md).
 
 == Upgrade Notice ==
+
+= 2.19.1 =
+Security update. Only administrators can change the MMG account details. Your settings are kept.
 
 = 2.17.0 =
 New settings page and a security update. Your saved settings and MMG account details are kept.

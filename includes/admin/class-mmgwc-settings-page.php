@@ -123,6 +123,10 @@ final class MMGWC_Settings_Page {
 			if ( ! is_array( $field ) || ( $field['type'] ?? '' ) === 'title' || MMGWC_Settings::is_set_in_config( $key ) ) {
 				continue;
 			}
+			$admin_only = MMGWC_Settings::lock_reason( $key ) === 'admin';
+			if ( $admin_only && ! isset( $post[ $gateway->get_field_key( $key ) ] ) ) {
+				continue;
+			}
 			try {
 				$value = $gateway->get_field_value( $key, $field, $post );
 			} catch ( Exception $e ) {
@@ -135,6 +139,14 @@ final class MMGWC_Settings_Page {
 			}
 			if ( $value === '' && ! empty( $field['default'] ) && in_array( $field['type'], array( 'text', 'select' ), true ) ) {
 				$value = (string) $field['default'];
+			}
+			if ( $admin_only ) {
+				// The page shows these read-only. Refuse anything sent anyway.
+				if ( ( self::is_secret( $key ) && $value === '' ) || ( ! self::is_secret( $key ) && $value === self::value( $gateway, $key ) ) ) {
+					continue;
+				}
+				$errors[ $key ] = 'Only an administrator can change MMG account details.';
+				continue;
 			}
 			$error = self::field_error( $key, $field, $value, self::value( $gateway, $key ) );
 			if ( $error !== '' ) {
@@ -187,15 +199,7 @@ final class MMGWC_Settings_Page {
 		if ( $private && MMGWC_Secure_Store::is_encrypted( $pem ) ) {
 			return true;
 		}
-		// OpenSSL would read a file:// value from the server.
-		if ( stripos( ltrim( $pem ), 'file:' ) === 0 || strpos( $pem, '-----BEGIN ' ) === false ) {
-			return false;
-		}
-		if ( ! function_exists( 'openssl_pkey_get_private' ) ) {
-			return true;
-		}
-		$key = $private ? openssl_pkey_get_private( $pem ) : openssl_pkey_get_public( $pem );
-		return $key !== false;
+		return MMGWC_Settings::is_readable_key( $pem, $private );
 	}
 
 	// ---------------------------------------------------------------------
@@ -420,6 +424,13 @@ final class MMGWC_Settings_Page {
 			echo '<div class="mmgwc-status is-warning"><p class="mmgwc-status-title"><span class="mmgwc-status-dot" aria-hidden="true"></span>App approval is on but not ready</p>';
 			echo '<ul><li><a href="' . esc_url( $link_base . '#approval' ) . '">' . esc_html( $approval[0]['text'] ) . '</a></li></ul></div>';
 		}
+
+		// MMG's payment response does not state the amount. Only Transaction Lookup confirms it with MMG.
+		if ( $enabled && $mode === 'live' && empty( $problems ) && ! empty( MMGWC_Payment_Verifier::missing_lookup_fields( MMGWC_Settings::get_config( 'live' ) ) ) ) {
+			echo '<div class="mmgwc-status is-warning"><p class="mmgwc-status-title"><span class="mmgwc-status-dot" aria-hidden="true"></span>Payment amounts are not checked with MMG</p>';
+			echo '<p>MMG&#8217;s payment response does not state the amount paid. Until the Live Merchant Initiated API details are added, check each MMG order in the MMG merchant portal before you send it.</p>';
+			echo '<ul><li><a href="' . esc_url( $link_base . '#approval' ) . '">Add the Live Merchant Initiated API details</a></li></ul></div>';
+		}
 	}
 
 	private static function panel_payments( WC_Payment_Gateway $gateway, string $mode ): void {
@@ -429,7 +440,7 @@ final class MMGWC_Settings_Page {
 
 		echo '<div class="mmgwc-group">';
 		self::field( $gateway, 'enabled' );
-		$locked = MMGWC_Settings::is_set_in_config( 'mode' );
+		$locked = MMGWC_Settings::lock_reason( 'mode' );
 		$field_name = $gateway->get_field_key( 'mode' );
 		$choices = array(
 			'live' => array( 'Live', 'Real payments from customers.' ),
@@ -437,11 +448,11 @@ final class MMGWC_Settings_Page {
 		);
 		echo '<fieldset class="mmgwc-field mmgwc-choice" data-field="mode"><legend>Payment mode</legend><div class="mmgwc-choice-options">';
 		foreach ( $choices as $value => $choice ) {
-			echo '<label><input type="radio" name="' . esc_attr( $field_name ) . '" value="' . esc_attr( $value ) . '" ' . checked( $mode, $value, false ) . disabled( $locked, true, false ) . '>';
+			echo '<label><input type="radio" name="' . esc_attr( $field_name ) . '" value="' . esc_attr( $value ) . '" ' . checked( $mode, $value, false ) . disabled( $locked !== '', true, false ) . '>';
 			echo '<span><strong>' . esc_html( $choice[0] ) . '</strong> ' . esc_html( $choice[1] ) . '</span></label>';
 		}
 		echo '</div>';
-		self::field_footer( 'mode', '', $locked );
+		self::field_footer( 'mode', $locked === 'admin' ? 'Only an administrator can change the payment mode.' : '', $locked );
 		echo '</fieldset>';
 		echo '</div>';
 
@@ -455,7 +466,8 @@ final class MMGWC_Settings_Page {
 
 	private static function panel_account( WC_Payment_Gateway $gateway, string $mode ): void {
 		$can_import = MMGWC_Importer::user_can_import();
-		echo '<p class="mmgwc-lead">MMG sends a ZIP file for your Test account and another for your Live account. ' . ( $can_import ? 'Upload it here and the details fill themselves in.' : 'Copy the details from it.' ) . '</p>';
+		echo '<p class="mmgwc-lead">MMG sends a ZIP file for your Test account and another for your Live account. ' . ( $can_import ? 'Upload it here and the details fill themselves in.' : ( MMGWC_Settings::can_change_account() ? 'Copy the details from it.' : '' ) ) . '</p>';
+		self::admin_only_notice();
 		self::mode_tabs( 'account', $mode );
 		foreach ( array( 'live', 'sandbox' ) as $account ) {
 			self::open_mode_pane( 'account', $account, $mode );
@@ -500,11 +512,12 @@ final class MMGWC_Settings_Page {
 		self::field( $gateway, 'initiated_title' );
 		self::field( $gateway, 'initiated_description' );
 		echo '</div>';
+		self::admin_only_notice();
 		self::mode_tabs( 'approval', $mode );
 		foreach ( array( 'live', 'sandbox' ) as $account ) {
 			self::open_mode_pane( 'approval', $account, $mode );
 			echo '<div class="mmgwc-group"><h3>' . esc_html( $gateway->form_fields[ $account . '_api_section' ]['title'] ) . '</h3>';
-			echo '<p>The same details let Verify payment on an order ask MMG for the result. Normal MMG checkout works without them.</p><div class="mmgwc-grid">';
+			echo '<p>The same details let MMG Checkout confirm the amount of each payment with MMG, and let Verify payment on an order ask MMG for the result. Normal MMG checkout works without them.</p><div class="mmgwc-grid">';
 			foreach ( array( 'api_key', 'api_wss_mid', 'api_password', 'api_wss_msecret', 'api_wss_mkey', 'api_credit_account_id' ) as $name ) {
 				self::field( $gateway, $account . '_' . $name );
 			}
@@ -538,6 +551,12 @@ final class MMGWC_Settings_Page {
 		echo '</div>';
 	}
 
+	private static function admin_only_notice(): void {
+		if ( ! MMGWC_Settings::can_change_account() ) {
+			echo '<div class="notice notice-info inline"><p>Only an administrator can change the MMG account details below.</p></div>';
+		}
+	}
+
 	private static function mode_tabs( string $group, string $mode ): void {
 		echo '<div class="mmgwc-tabs" role="tablist" aria-label="Account">';
 		foreach ( array( 'live' => 'Live', 'sandbox' => 'Test (Sandbox)' ) as $account => $label ) {
@@ -560,9 +579,10 @@ final class MMGWC_Settings_Page {
 		$type = (string) $field['type'];
 		$id = $gateway->get_field_key( $key );
 		$secret = self::is_secret( $key );
-		$locked = MMGWC_Settings::is_set_in_config( $key );
-		$help = (string) ( $field['help'] ?? $field['description'] ?? '' );
-		$described = ' aria-describedby="' . esc_attr( 'mmgwc-help-' . $key . ' mmgwc-error-' . $key ) . '"' . disabled( $locked, true, false );
+		$locked = MMGWC_Settings::lock_reason( $key );
+		// Instructions such as "Paste the whole file" do not apply to a read-only field.
+		$help = $locked === 'admin' ? '' : (string) ( $field['help'] ?? $field['description'] ?? '' );
+		$described = ' aria-describedby="' . esc_attr( 'mmgwc-help-' . $key . ' mmgwc-error-' . $key ) . '"' . disabled( $locked !== '', true, false );
 		$value = $secret ? '' : self::value( $gateway, $key );
 
 		if ( $type === 'checkbox' ) {
@@ -577,7 +597,11 @@ final class MMGWC_Settings_Page {
 		echo '<div class="mmgwc-field" data-field="' . esc_attr( $key ) . '"' . ( $secret ? ' data-secret="' . esc_attr( $state ) . '"' : '' ) . '>';
 		echo '<label class="mmgwc-label" for="' . esc_attr( $id ) . '">' . esc_html( $field['title'] ) . '</label>';
 		if ( $secret ) {
-			echo '<div class="mmgwc-stored"><span><span class="dashicons dashicons-lock" aria-hidden="true"></span> Saved securely</span><button type="button" class="button" data-replace="' . esc_attr( $id ) . '" aria-label="Replace ' . esc_attr( $field['title'] ) . '">Replace</button></div>';
+			echo '<div class="mmgwc-stored"><span><span class="dashicons dashicons-lock" aria-hidden="true"></span> Saved securely</span>';
+			if ( $locked === '' ) {
+				echo '<button type="button" class="button" data-replace="' . esc_attr( $id ) . '" aria-label="Replace ' . esc_attr( $field['title'] ) . '">Replace</button>';
+			}
+			echo '</div>';
 		}
 		if ( $type === 'textarea' ) {
 			$pem = substr( $key, -4 ) === '_key';
@@ -586,7 +610,7 @@ final class MMGWC_Settings_Page {
 			echo '<select id="' . esc_attr( $id ) . '" name="' . esc_attr( $id ) . '"' . $described . '>';
 			$options = $field['options'];
 			if ( ! array_key_exists( $value, $options ) ) {
-				$options[ $value ] = $locked ? $value : $value . ' (no longer available)';
+				$options[ $value ] = $locked !== '' ? $value : $value . ' (no longer available)';
 			}
 			foreach ( $options as $option => $label ) {
 				echo '<option value="' . esc_attr( (string) $option ) . '" ' . selected( $value, (string) $option, false ) . '>' . esc_html( $label ) . '</option>';
@@ -606,8 +630,8 @@ final class MMGWC_Settings_Page {
 		echo '</div>';
 	}
 
-	private static function field_footer( string $key, string $help, bool $locked ): void {
-		if ( $locked ) {
+	private static function field_footer( string $key, string $help, string $locked ): void {
+		if ( $locked === 'config' ) {
 			$help = 'Set in wp-config.php, so it cannot be changed here.';
 		}
 		echo '<p class="mmgwc-hint" id="' . esc_attr( 'mmgwc-help-' . $key ) . '">' . esc_html( $help ) . '</p>';

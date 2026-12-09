@@ -33,6 +33,14 @@ final class MMGWC_Features {
 	);
 
 	/**
+	 * Capabilities that work for administrators only. The Importer replaces the
+	 * MMG account details, which only an administrator may change.
+	 */
+	public const ADMIN_ONLY_CAPS = array(
+		'mmgwc_access_importer',
+	);
+
+	/**
 	 * Registry of features.
 	 * locked = cannot be disabled (prevents locking yourself out).
 	 */
@@ -50,14 +58,14 @@ final class MMGWC_Features {
 			// Admin modules.
 			'settings' => array(
 				'label'   => 'Settings',
-				'desc'    => 'Test and Live account details, payments and checkout options.',
+				'desc'    => 'Payments, checkout and currency options. Only administrators change the MMG account details.',
 				'default' => true,
 				'locked'  => true,
 				'cap'     => 'mmgwc_access_settings',
 			),
 			'importer' => array(
 				'label'   => 'Importer',
-				'desc'    => 'Upload the ZIP file from MMG to fill in the account details.',
+				'desc'    => 'Upload the ZIP file from MMG to fill in the account details. Administrators only.',
 				'default' => true,
 				'locked'  => false,
 				'cap'     => 'mmgwc_access_importer',
@@ -258,5 +266,9 @@ final class MMGWC_Features {
 	 */
 	public static function is_restricted_cap( string $cap ): bool {
 		return in_array( $cap, self::RESTRICTED_CAPS, true );
+	}
+
+	public static function is_admin_only_cap( string $cap ): bool {
+		return in_array( $cap, self::ADMIN_ONLY_CAPS, true );
 	}
 }
