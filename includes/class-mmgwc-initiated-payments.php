@@ -350,7 +350,7 @@ final class MMGWC_Initiated_Payments {
 	public static function check_order( int $order_id, bool $respect_throttle = true, bool $from_scheduled_action = false ): array {
 		$order = wc_get_order( $order_id );
 		if ( ! $order instanceof WC_Order ) {
-			if ( self::is_tracked_pending_order( $order_id ) ) {
+			if ( self::is_tracked_pending_order( $order_id ) && ! self::order_is_gone( $order_id ) ) {
 				self::schedule_check( $order_id, self::poll_interval(), $from_scheduled_action );
 				return self::state( 'pending', 'The order could not be loaded. MMG reconciliation will retry automatically.' );
 			}
@@ -416,6 +416,11 @@ final class MMGWC_Initiated_Payments {
 			if ( $order->is_paid() && $processed !== '' && hash_equals( $processed, $reference ) ) {
 				self::unschedule_order( $order_id );
 				return self::state( 'paid', 'Payment confirmed. Your order is paid.' );
+			}
+			// Another request may have asked MMG while this one waited for the lock.
+			$last_check = (int) $order->get_meta( MMGWC_META_INITIATED_LAST_CHECK );
+			if ( $respect_throttle && $last_check > 0 && ( time() - $last_check ) < self::retry_delay( (int) $order->get_meta( MMGWC_META_INITIATED_ATTEMPTS ) ) ) {
+				return self::pending_state( $order );
 			}
 
 			$mode = (string) $order->get_meta( MMGWC_META_MODE );
@@ -950,6 +955,23 @@ final class MMGWC_Initiated_Payments {
 		}
 		$tracked = MMGWC_Atomic_Option::reserve( $key, $value );
 		return $tracked;
+	}
+
+	/**
+	 * Whether the order has been deleted, as opposed to failing to load for a
+	 * moment. A database error counts as not deleted, so checks carry on.
+	 */
+	private static function order_is_gone( int $order_id ): bool {
+		global $wpdb;
+		if ( ! class_exists( 'WC_Data_Store' ) ) {
+			return false;
+		}
+		try {
+			$type = WC_Data_Store::load( 'order' )->get_order_type( $order_id );
+		} catch ( Throwable $exception ) {
+			return false;
+		}
+		return empty( $type ) && ( ! isset( $wpdb ) || (string) $wpdb->last_error === '' );
 	}
 
 	private static function is_tracked_pending_order( int $order_id ): bool {

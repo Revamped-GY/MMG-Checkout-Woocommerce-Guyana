@@ -231,6 +231,19 @@ $hosted_changed_order->set_total( '600.00' );
 $result = MMGWC_Payment_Verifier::verify_hosted_callback( $hosted_changed_order, base_response(), $hosted_only_config );
 check_code( $result, 'order_changed', 'A hosted response cannot pay an order whose total changed after checkout started.' );
 
+$hosted_on_hold_response = base_response();
+$hosted_on_hold_response['transactionId'] = '20373216965990';
+$hosted_on_hold_order = new WC_Order( 60, base_meta(), false, false );
+$hosted_on_hold_order->set_status( 'on-hold' );
+$result = MMGWC_Payment_Verifier::verify_hosted_callback( $hosted_on_hold_order, $hosted_on_hold_response, $hosted_only_config );
+check( ! empty( $result['valid'] ) && empty( $result['idempotent'] ), 'A hosted payment completes an order put on hold while the customer paid.' );
+$hosted_on_hold_meta = base_meta();
+$hosted_on_hold_meta[ MMGWC_META_PROCESSED_TXN_ID ] = '20373216965991';
+$hosted_other_payment_order = new WC_Order( 61, $hosted_on_hold_meta, false, false );
+$hosted_other_payment_order->set_status( 'on-hold' );
+$result = MMGWC_Payment_Verifier::verify_hosted_callback( $hosted_other_payment_order, $hosted_on_hold_response, $hosted_only_config );
+check_code( $result, 'different_transaction_processed', 'An on-hold order that records a different MMG payment is not paid again.' );
+
 $newer_meta = base_meta();
 $newer_meta[ MMGWC_META_MERCHANT_TXN_ID ] = '42-1788120099-ffffffffffffffffffffffffffffffff';
 $newer_meta[ MMGWC_META_MODE ] = 'sandbox';

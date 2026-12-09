@@ -63,7 +63,7 @@ final class MMGWC_Role_Manager {
 		wp_nonce_field( 'mmgwc_save_role_access', 'mmgwc_nonce' );
 
 		echo '<section class="mmgwc-card is-flush">';
-		echo '<div class="mmgwc-card-head is-padded"><div><h2>Access by role</h2><p>Administrators always have full access. Parts marked with a lock can only be given by an administrator' . ( $can_grant_restricted ? '.' : ', so you cannot change them here.' ) . ' A role that can open any part also sees the MMG Checkout menu.</p><p class="mmgwc-matrix-hint">Swipe the table sideways to see every role.</p></div></div>';
+		echo '<div class="mmgwc-card-head is-padded"><div><h2>Access by role</h2><p>Administrators always have full access. Parts marked with a lock can only be given by an administrator' . ( $can_grant_restricted ? '.' : ', so you cannot change them here.' ) . ' A dash means only administrators can use that part. A role that can open any part also sees the MMG Checkout menu.</p><p class="mmgwc-matrix-hint">Swipe the table sideways to see every role.</p></div></div>';
 		echo '<div class="mmgwc-table-scroll"><table class="mmgwc-table mmgwc-matrix"><thead><tr><th scope="col">Part</th>';
 		foreach ( $role_rows as $role_key => $row ) {
 			echo '<th scope="col">' . esc_html( $row['name'] ) . '</th>';
@@ -99,6 +99,8 @@ final class MMGWC_Role_Manager {
 				$name = $label . ' for ' . $row['name'];
 				if ( $role_key === 'administrator' ) {
 					echo '<td>' . self::locked_cell( $name ) . '<input type="hidden" name="' . esc_attr( $field ) . '" value="1"></td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in locked_cell.
+				} elseif ( MMGWC_Features::is_admin_only_cap( $cap ) ) {
+					echo '<td>' . self::admin_only_cell( $name ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in admin_only_cell.
 				} else {
 					// Only an administrator changes restricted access. The save handler checks it too.
 					echo '<td>' . self::checkbox_cell( $field, $row['role']->has_cap( $cap ), $restricted && ! $can_grant_restricted, $name ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in checkbox_cell.
@@ -119,6 +121,10 @@ final class MMGWC_Role_Manager {
 
 	private static function locked_cell( string $name ): string {
 		return '<span class="dashicons dashicons-yes mmgwc-lock" aria-hidden="true"></span><span class="screen-reader-text">' . esc_html( $name ) . ': always on</span>';
+	}
+
+	private static function admin_only_cell( string $name ): string {
+		return '<span class="dashicons dashicons-minus mmgwc-lock" aria-hidden="true"></span><span class="screen-reader-text">' . esc_html( $name ) . ': administrators only</span>';
 	}
 
 	public static function handle_save(): void {
@@ -158,7 +164,7 @@ final class MMGWC_Role_Manager {
 				if ( $cap === MMGWC_Features::CAP_MENU ) {
 					continue;
 				}
-				$want = ! empty( $posted_caps[ $cap ] );
+				$want = ! empty( $posted_caps[ $cap ] ) && ! MMGWC_Features::is_admin_only_cap( $cap );
 
 				// Privilege-escalation guard: restricted caps require manage_options.
 				// Without it, existing access stays exactly as an administrator set it.

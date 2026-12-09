@@ -39,7 +39,7 @@ final class MMGWC_Menu {
 			array( 'analytics', 'Analytics', 'mmgwc-analytics', array( 'MMGWC_Analytics', 'render_page' ) ),
 			array( 'exports', 'Exports', 'mmgwc-exports', array( 'MMGWC_Exports', 'render_page' ) ),
 			array( 'settings', 'Settings', 'mmgwc-settings', array( 'MMGWC_Settings_Page', 'render' ) ),
-			array( 'importer', 'Importer', 'mmgwc-import', array( 'MMGWC_Importer', 'render_page' ) ),
+			array( 'importer', 'Importer', 'mmgwc-import', array( 'MMGWC_Importer', 'render_page' ), 'manage_options' ),
 			array( 'diagnostics', 'Diagnostics', 'mmgwc-diagnostics', array( 'MMGWC_Diagnostics', 'render_page' ) ),
 			array( 'logs', 'Logs', 'mmgwc-logs', array( __CLASS__, 'render_logs' ) ),
 			array( 'support_bundle', 'Support bundle', 'mmgwc-support-bundle', array( 'MMGWC_Support_Bundle', 'render_page' ) ),

@@ -2,6 +2,27 @@
 
 All notable changes to MMG Checkout for WooCommerce are recorded here. The format follows Keep a Changelog and the project follows Semantic Versioning.
 
+## [2.19.1] - 2026-12-09
+
+### Security
+
+- Only administrators can change the MMG account details: the payment mode, merchant and client IDs, keys, MMG addresses and API credentials. This applies on the Settings page, in the Importer and through WooCommerce's Payments screen and REST API. Staff with Settings access still change the checkout, currency and order options.
+- WooCommerce's Payments screen and REST API change MMG settings only for staff with MMG Settings access. Other staff can still turn MMG on or off there.
+- The Importer is for administrators only. Staff access shows it that way.
+
+### Changed
+
+- MMG's payment response does not state the amount paid. When MMG Transaction Lookup is not set up or does not answer, the order note asks staff to check the amount in the MMG merchant portal, and Settings shows a warning on Live stores without it.
+
+### Fixed
+
+- An MMG payment for an order put on hold during payment completes the order. It was left unpaid before.
+- A payment response that arrives while its order is busy is retried for up to a day. It went to manual review after eight tries before.
+- The Importer refuses key files that cannot be read. A damaged key was saved before and stopped every MMG checkout.
+- A damaged checkout record no longer stops the daily clean-up of old records.
+- App approval stops checking an order that has been deleted.
+- An app approval status check that waited for another one no longer asks MMG again straight away.
+
 ## [2.19.0] - 2026-12-03
 
 ### Changed

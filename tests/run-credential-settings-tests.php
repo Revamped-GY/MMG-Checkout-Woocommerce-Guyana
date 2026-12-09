@@ -39,8 +39,19 @@ function esc_html( $value ): string {
 	return htmlspecialchars( (string) $value, ENT_QUOTES, 'UTF-8' );
 }
 
+// Who is saving: 'admin', 'settings' (MMG Settings access only) or 'none'.
+$GLOBALS['mmgwc_test_user'] = 'admin';
+
+function current_user_can( string $cap ): bool {
+	return $GLOBALS['mmgwc_test_user'] === 'admin';
+}
+
 class MMGWC_Features {
 	public const CAP_MENU = 'manage_woocommerce';
+
+	public static function user_can( string $feature ): bool {
+		return in_array( $GLOBALS['mmgwc_test_user'], array( 'admin', 'settings' ), true );
+	}
 }
 
 class WC_Payment_Gateway {
@@ -227,5 +238,42 @@ $sandbox_config = MMGWC_Settings::get_config( 'sandbox' );
 credential_check( $sandbox_config['credit_account_id'] === '6991234', 'Merchant Initiated creditParty.accountid defaults to x-wss-mid.' );
 
 credential_check( count( $GLOBALS['mmgwc_test_errors'] ) === 5, 'Each rejected encrypted replacement produces one administrator error.' );
+
+// WooCommerce's Payments screen and REST API save for anyone who can manage WooCommerce.
+$stored_key = MMGWC_Secure_Store::encrypt( 'stored-private-key' );
+$stored = array(
+	'enabled' => 'yes',
+	'mode' => 'live',
+	'title' => 'MMG',
+	'live_merchant_id' => '111',
+	'live_private_key' => $stored_key,
+	'status_failed' => 'failed',
+);
+$GLOBALS['mmgwc_test_options'][ MMGWC_SETTINGS_OPTION_KEY ] = $stored;
+$attempt = array(
+	'enabled' => 'no',
+	'mode' => 'sandbox',
+	'title' => 'Changed',
+	'live_merchant_id' => '999',
+	'live_private_key' => 'attacker-private-key',
+	'sandbox_public_key' => 'attacker-public-key',
+	'status_failed' => 'cancelled',
+);
+
+$GLOBALS['mmgwc_test_user'] = 'settings';
+$saved = MMGWC_Settings::filter_woocommerce_save( $attempt );
+credential_check( $saved['mode'] === 'live' && $saved['live_merchant_id'] === '111' && $saved['live_private_key'] === $stored_key, 'Staff with MMG Settings access cannot change the mode, merchant ID or keys.' );
+credential_check( ! array_key_exists( 'sandbox_public_key', $saved ), 'Staff with MMG Settings access cannot add account details.' );
+credential_check( $saved['title'] === 'Changed' && $saved['status_failed'] === 'cancelled' && $saved['enabled'] === 'no', 'Staff with MMG Settings access can still change checkout options.' );
+
+$GLOBALS['mmgwc_test_user'] = 'none';
+$saved = MMGWC_Settings::filter_woocommerce_save( $attempt );
+credential_check( $saved['title'] === 'MMG' && $saved['status_failed'] === 'failed' && $saved['live_private_key'] === $stored_key, 'Staff without MMG Settings access change nothing but the on/off switch.' );
+credential_check( $saved['enabled'] === 'no', 'Staff without MMG Settings access can still turn the payment method off, as WooCommerce allows.' );
+
+$GLOBALS['mmgwc_test_user'] = 'admin';
+$saved = MMGWC_Settings::filter_woocommerce_save( $attempt );
+credential_check( $saved['mode'] === 'sandbox' && $saved['live_merchant_id'] === '999', 'An administrator can change account details.' );
+credential_check( MMGWC_Secure_Store::decrypt( $saved['live_private_key'] ) === 'attacker-private-key', 'Keys an administrator saves through WooCommerce are encrypted.' );
 
 echo 'Credential settings assertions passed: ' . $GLOBALS['mmgwc_test_checks'] . PHP_EOL;

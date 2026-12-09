@@ -193,7 +193,12 @@ final class MMGWC_Payment_Verifier {
 				}
 				return self::settlement_review( $transaction_id );
 			}
-			return self::failure( 'unexpected_order_state', 'The order no longer expects this payment.' );
+			// Staff, a stock check or another plugin can put an order on hold while the
+			// customer is paying. MMG has taken the money, so the payment still counts,
+			// as it does for app approval.
+			if ( $order_status !== 'on-hold' ) {
+				return self::failure( 'unexpected_order_state', 'The order no longer expects this payment.' );
+			}
 		}
 
 		if ( $processed_transaction_id !== '' && ! hash_equals( $processed_transaction_id, $transaction_id ) ) {
@@ -430,7 +435,7 @@ final class MMGWC_Payment_Verifier {
 		return $whole . '.' . $fraction;
 	}
 
-	private static function callback_value( array $response, array $keys ): string {
+	public static function callback_value( array $response, array $keys ): string {
 		foreach ( $keys as $key ) {
 			if ( array_key_exists( $key, $response ) && is_scalar( $response[ $key ] ) ) {
 				return trim( (string) $response[ $key ] );

@@ -275,6 +275,92 @@ final class MMGWC_Settings {
 	}
 
 	/**
+	 * Whether OpenSSL can read a pasted or imported key. A file that only has the
+	 * BEGIN and END lines would be saved but break every checkout.
+	 */
+	public static function is_readable_key( string $pem, bool $private ): bool {
+		// OpenSSL would read a file:// value from the server.
+		if ( stripos( ltrim( $pem ), 'file:' ) === 0 || strpos( $pem, '-----BEGIN ' ) === false ) {
+			return false;
+		}
+		if ( ! function_exists( 'openssl_pkey_get_private' ) ) {
+			return true;
+		}
+		$key = $private ? openssl_pkey_get_private( $pem ) : openssl_pkey_get_public( $pem );
+		return $key !== false;
+	}
+
+	/**
+	 * Account details decide which MMG account is paid and which key proves that
+	 * a payment happened. Anyone who can replace them can mark orders paid without
+	 * a payment, so only an administrator may change them, whatever other MMG
+	 * access a role has.
+	 */
+	public static function is_account_field( string $key ): bool {
+		return $key === 'mode'
+			|| strpos( $key, 'live_' ) === 0
+			|| strpos( $key, 'sandbox_' ) === 0
+			|| ( class_exists( 'MMGWC_Secure_Store' ) && in_array( $key, MMGWC_Secure_Store::protected_keys(), true ) );
+	}
+
+	public static function can_change_account(): bool {
+		return current_user_can( 'manage_options' );
+	}
+
+	/**
+	 * Why the current user cannot change a field: 'config' (set in wp-config.php),
+	 * 'admin' (account details, for administrators only) or '' when they can.
+	 */
+	public static function lock_reason( string $key ): string {
+		if ( self::is_set_in_config( $key ) ) {
+			return 'config';
+		}
+		return self::is_account_field( $key ) && ! self::can_change_account() ? 'admin' : '';
+	}
+
+	/**
+	 * Put back the stored value of every field the current user may not change.
+	 *
+	 * WooCommerce's own Payments screen and its REST API save gateway settings for
+	 * anyone who can manage WooCommerce. Without MMG Settings access only the
+	 * on/off switch may change there, and account details only by an administrator.
+	 */
+	public static function keep_locked_fields( array $settings, array $stored ): array {
+		$can_settings = class_exists( 'MMGWC_Features' ) && MMGWC_Features::user_can( 'settings' );
+		$can_account = self::can_change_account();
+		foreach ( array_unique( array_merge( array_keys( $settings ), array_keys( $stored ) ) ) as $key ) {
+			$key = (string) $key;
+			$locked = $can_settings ? ( ! $can_account && self::is_account_field( $key ) ) : $key !== 'enabled';
+			if ( ! $locked ) {
+				continue;
+			}
+			if ( array_key_exists( $key, $stored ) ) {
+				$settings[ $key ] = $stored[ $key ];
+			} else {
+				unset( $settings[ $key ] );
+			}
+		}
+		return $settings;
+	}
+
+	/**
+	 * Final step of every save made through WooCommerce (its Payments screen and
+	 * REST API): keep locked fields and encrypt protected values.
+	 */
+	public static function filter_woocommerce_save( $settings, $gateway = null ) {
+		if ( ! is_array( $settings ) ) {
+			return $settings;
+		}
+		$settings = self::encrypt_protected( self::keep_locked_fields( $settings, self::get_all() ) );
+		// The REST API has already copied the request onto the gateway and answers
+		// from that copy. Make it show what is actually saved.
+		if ( $gateway instanceof WC_Payment_Gateway ) {
+			$gateway->settings = $settings;
+		}
+		return $settings;
+	}
+
+	/**
 	 * Constant mapping (wp-config.php overrides).
 	 */
 	private static function get_constant_override( string $key ) {

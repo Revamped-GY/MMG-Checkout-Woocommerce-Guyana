@@ -23,8 +23,11 @@ final class MMGWC_Importer {
 		add_action( 'wp_ajax_mmgwc_import_package', array( __CLASS__, 'ajax_import_package' ) );
 	}
 
+	/**
+	 * Importing replaces the MMG account details, which only an administrator may change.
+	 */
 	public static function user_can_import(): bool {
-		return MMGWC_Features::is_enabled( 'importer' ) && current_user_can( self::CAP );
+		return MMGWC_Features::is_enabled( 'importer' ) && current_user_can( self::CAP ) && MMGWC_Settings::can_change_account();
 	}
 
 	/**
@@ -32,7 +35,7 @@ final class MMGWC_Importer {
 	 */
 	public static function ajax_import_package(): void {
 		check_ajax_referer( 'mmgwc_import_files', 'mmgwc_nonce' );
-		if ( ! self::user_can_import() || ! current_user_can( MMGWC_Features::cap_for( 'settings' ) ) ) {
+		if ( ! self::user_can_import() ) {
 			wp_send_json_error( array( 'message' => 'You do not have permission to import MMG files.' ), 403 );
 		}
 		$mode = isset( $_POST['mmgwc_mode'] ) && 'live' === sanitize_key( wp_unslash( $_POST['mmgwc_mode'] ) ) ? 'live' : 'sandbox';
@@ -56,7 +59,7 @@ final class MMGWC_Importer {
 	}
 
 	public static function render_page(): void {
-		if ( ! current_user_can( self::CAP ) ) {
+		if ( ! self::user_can_import() ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'mmg-checkout-woocommerce' ) );
 		}
 
@@ -151,7 +154,7 @@ final class MMGWC_Importer {
 	}
 
 	public static function handle_import(): void {
-		if ( ! current_user_can( self::CAP ) ) {
+		if ( ! self::user_can_import() ) {
 			wp_die( esc_html__( 'You do not have permission to perform this action.', 'mmg-checkout-woocommerce' ) );
 		}
 
@@ -312,11 +315,11 @@ final class MMGWC_Importer {
 		}
 
 		if ( count( $hosted_parts ) === 3 ) {
-			if ( ! self::looks_like_pem_public( $pub ) ) {
-				throw new Exception( 'The uploaded public key does not look like a valid PEM key.' );
+			if ( ! self::looks_like_pem_public( $pub ) || ! MMGWC_Settings::is_readable_key( $pub, false ) ) {
+				throw new Exception( 'The uploaded public key is not a complete, readable key. Use the file exactly as MMG sent it.' );
 			}
-			if ( ! self::looks_like_pem_private( $priv ) ) {
-				throw new Exception( 'The uploaded private key does not look like a valid PEM key.' );
+			if ( ! self::looks_like_pem_private( $priv ) || ! MMGWC_Settings::is_readable_key( $priv, true ) ) {
+				throw new Exception( 'The uploaded private key is not a complete, readable key. Use the file exactly as MMG sent it.' );
 			}
 
 			$cfg_data = self::parse_setup_cfg( $cfg );

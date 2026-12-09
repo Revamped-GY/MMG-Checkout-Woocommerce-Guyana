@@ -11,7 +11,6 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 	private const HOSTED_CALLBACK_QUEUE_MARKER = 'mmgwc_hosted_callback_queue_present';
 	private const HOSTED_CALLBACK_RECOVERY_CURSOR = 'mmgwc_hosted_callback_recovery_cursor';
 	private const HOSTED_CALLBACK_HOOK = 'mmgwc_process_hosted_callback';
-	private const HOSTED_CALLBACK_MAX_LOOKUP_ATTEMPTS = 8;
 	private const HOSTED_CALLBACK_MAX_PROCESSING_FAILURES = 8;
 	private const HOSTED_CALLBACK_MAX_AGE = DAY_IN_SECONDS;
 	private const HOSTED_CALLBACK_PROCESSING_LOCK_TTL = 1200;
@@ -44,6 +43,8 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 
 		// Encrypt protected keys before they hit the database on save.
 		add_filter( 'woocommerce_settings_api_sanitized_fields_' . $this->id, array( $this, 'filter_sanitize_sensitive_fields' ) );
+		// WooCommerce's REST API saves gateway settings for anyone who can manage WooCommerce.
+		add_filter( 'woocommerce_gateway_' . $this->id . '_settings_values', array( 'MMGWC_Settings', 'filter_woocommerce_save' ), 10, 2 );
 
 		add_action( 'woocommerce_admin_order_data_after_billing_address', array( $this, 'admin_display_mmg_meta' ) );
 		add_action( 'woocommerce_order_details_after_order_table', array( $this, 'frontend_display_mmg_meta' ) );
@@ -199,28 +200,11 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 	}
 
 	/**
-	 * Encrypt any sensitive fields before WooCommerce persists them.
+	 * WooCommerce's Payments screen saves through here: keep fields the user may
+	 * not change and encrypt protected values before they reach the database.
 	 */
 	public function filter_sanitize_sensitive_fields( $sanitized ) {
-		if ( ! is_array( $sanitized ) ) {
-			return $sanitized;
-		}
-		if ( class_exists( 'MMGWC_Secure_Store' ) ) {
-			$existing = get_option( $this->get_option_key(), array() );
-			$existing = is_array( $existing ) ? $existing : array();
-			foreach ( MMGWC_Secure_Store::protected_keys() as $k ) {
-				if ( array_key_exists( $k, $sanitized ) && is_string( $sanitized[ $k ] ) ) {
-					$existing_value = isset( $existing[ $k ] ) && is_string( $existing[ $k ] ) ? $existing[ $k ] : '';
-					$replacement = MMGWC_Secure_Store::encrypt_preserving_existing( $sanitized[ $k ], $existing_value );
-					if ( $replacement === '' && $existing_value === '' ) {
-						unset( $sanitized[ $k ] );
-						continue;
-					}
-					$sanitized[ $k ] = $replacement;
-				}
-			}
-		}
-		return $sanitized;
+		return MMGWC_Settings::filter_woocommerce_save( $sanitized );
 	}
 
 	/**
@@ -243,6 +227,13 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 	 * installed WordPress version supports changing autoload safely.
 	 */
 	public function process_admin_options() {
+		// WooCommerce's Payments screen saves for anyone who can manage WooCommerce.
+		if ( ! MMGWC_Features::user_can( 'settings' ) ) {
+			if ( class_exists( 'WC_Admin_Settings' ) ) {
+				WC_Admin_Settings::add_error( 'You do not have permission to change MMG settings.' );
+			}
+			return false;
+		}
 		$result = parent::process_admin_options();
 		if ( function_exists( 'wp_set_option_autoload' ) ) {
 			wp_set_option_autoload( $this->get_option_key(), false );
@@ -996,8 +987,16 @@ private function maybe_migrate_checkout_urls(): void {
 			}
 			foreach ( $keys as $key ) {
 				$value = MMGWC_Atomic_Option::reserved_value( $key );
-				$session = is_string( $value ) ? json_decode( $value, true ) : null;
-				$age = is_array( $session ) ? time() - (int) ( $session['created_at'] ?? time() ) : 0;
+				if ( ! is_string( $value ) ) {
+					continue;
+				}
+				$session = json_decode( $value, true );
+				if ( ! is_array( $session ) ) {
+					// A damaged record matches no payment. Remove it so it cannot stop the clean-up.
+					MMGWC_Atomic_Option::delete_if_owned( $key, $value );
+					continue;
+				}
+				$age = time() - (int) ( $session['created_at'] ?? 0 );
 				if ( $age < 90 * DAY_IN_SECONDS ) {
 					// Records are in creation order, so the rest are newer.
 					return;
@@ -1087,9 +1086,15 @@ private function maybe_migrate_checkout_urls(): void {
 	}
 
 	private static function retain_hosted_callback_for_retry( string $key, string $value, array $data, string $reason ): array {
-		$failures = max( 0, (int) ( $data['processing_failures'] ?? 0 ) ) + 1;
-		$delay = self::hosted_callback_retry_delay( $failures );
-		$data['processing_failures'] = $failures;
+		// Waiting for an order another request is working on is not a failure. Only
+		// real failures count towards moving a callback to manual review; waits are
+		// bounded by the callback's age instead.
+		$waiting = in_array( $reason, array( 'order_lock_busy', 'order_lock_lost' ), true );
+		$counter = $waiting ? 'deferrals' : 'processing_failures';
+		$count = max( 0, (int) ( $data[ $counter ] ?? 0 ) ) + 1;
+		$delay = $waiting ? min( 300, self::hosted_callback_retry_delay( $count ) ) : self::hosted_callback_retry_delay( $count );
+		$data[ $counter ] = $count;
+		$failures = max( 0, (int) ( $data['processing_failures'] ?? 0 ) );
 		$data['last_error'] = sanitize_key( $reason );
 		$data['next_attempt_at'] = time() + $delay;
 		$next_value = wp_json_encode( $data, JSON_UNESCAPED_SLASHES );
@@ -1184,8 +1189,8 @@ private function maybe_migrate_checkout_urls(): void {
 				'order_id' => $order_id,
 				'response' => $record,
 				'queued_at' => time(),
-				'attempts' => 0,
 				'processing_failures' => 0,
+				'deferrals' => 0,
 				'last_error' => '',
 				'next_attempt_at' => time() + 10,
 			),
@@ -1254,21 +1259,9 @@ private function maybe_migrate_checkout_urls(): void {
 				return;
 			}
 
-			$attempts = max( 0, (int) ( $data['attempts'] ?? 0 ) );
-			$queued_at = max( 1, (int) ( $data['queued_at'] ?? time() ) );
-			$lookup_attempt = $attempts + 1;
 			$processing_state = null;
 			$gateway = new self();
-			$gateway->handle_mmg_response_for_order(
-				$order,
-				$data['response'],
-				$processing_state,
-				array(
-					'from_queue' => true,
-					'lookup_attempt' => $lookup_attempt,
-					'lookup_retry_allowed' => $lookup_attempt < self::HOSTED_CALLBACK_MAX_LOOKUP_ATTEMPTS && ( time() - $queued_at ) < self::HOSTED_CALLBACK_MAX_AGE,
-				)
-			);
+			$gateway->handle_mmg_response_for_order( $order, $data['response'], $processing_state, array( 'from_queue' => true ) );
 			$renewed_processing_owner = MMGWC_Atomic_Option::renew_lock( $processing_key, $processing_owner );
 			if ( $renewed_processing_owner === '' ) {
 				return;
@@ -1277,11 +1270,7 @@ private function maybe_migrate_checkout_urls(): void {
 
 			if ( is_array( $processing_state ) && ! empty( $processing_state['retry'] ) ) {
 				$reason = sanitize_key( (string) ( $processing_state['reason'] ?? 'deferred' ) );
-				$next_data = $data;
-				if ( $reason === 'lookup_failed' ) {
-					$next_data['attempts'] = $lookup_attempt;
-				}
-				self::retain_hosted_callback_with_limit( $key, $value, $next_data, $reason );
+				self::retain_hosted_callback_with_limit( $key, $value, $data, $reason );
 				return;
 			}
 
@@ -1383,16 +1372,14 @@ private function maybe_migrate_checkout_urls(): void {
 		$processing_state = array( 'retry' => false, 'reason' => '' );
 		$from_queue = ! empty( $processing_context['from_queue'] );
 		$order_id = (int) $order->get_id();
-		$txn_id = $response['transactionId'] ?? $response['TransactionId'] ?? $response['transactionReference'] ?? $response['transactionReceipt'] ?? $response['executionId'] ?? '';
-		$txn_id = is_scalar( $txn_id ) ? trim( (string) $txn_id ) : '';
-
-		$result_code = $response['resultCode'] ?? $response['ResultCode'] ?? $response['transactionStatus'] ?? $response['transactionStatusCode'] ?? '';
-		$result_message = $response['resultMessage'] ?? $response['ResultMessage'] ?? $response['message'] ?? '';
-		$rc = is_scalar( $result_code ) ? trim( (string) $result_code ) : '';
-		$mapping = $this->map_result_code( $rc );
+		// Read the response the same way the verifier does, so both see the same values.
+		$txn_id = MMGWC_Payment_Verifier::callback_value( $response, array( 'transactionId', 'TransactionId', 'transactionReference', 'transactionReceipt', 'executionId' ) );
+		$result_code = MMGWC_Payment_Verifier::callback_value( $response, array( 'resultCode', 'ResultCode', 'transactionStatus', 'transactionStatusCode' ) );
+		$result_message = MMGWC_Payment_Verifier::callback_value( $response, array( 'resultMessage', 'ResultMessage', 'message' ) );
+		$mapping = $this->map_result_code( $result_code );
 		$label = $mapping['label'];
 		$type = $mapping['type'];
-		$rm_text = is_scalar( $result_message ) ? trim( (string) $result_message ) : '';
+		$rm_text = $result_message;
 
 		if ( ! MMGWC_Payment_Verifier::acquire_order_lock( $order_id ) ) {
 			$queued = $from_queue || $this->queue_hosted_callback( $order_id, $response );
@@ -1472,8 +1459,8 @@ private function maybe_migrate_checkout_urls(): void {
 				return $this->retry_url( $order );
 			}
 
-			$order->update_meta_data( MMGWC_META_RESULT_CODE, is_scalar( $result_code ) ? (string) $result_code : '' );
-			$order->update_meta_data( MMGWC_META_RESULT_MESSAGE, is_scalar( $result_message ) ? (string) $result_message : '' );
+			$order->update_meta_data( MMGWC_META_RESULT_CODE, $result_code );
+			$order->update_meta_data( MMGWC_META_RESULT_MESSAGE, $result_message );
 			$order->update_meta_data( MMGWC_META_RAW_RESPONSE, wp_json_encode( MMGWC_Payment_Verifier::callback_record( $response ) ) );
 			$order->save();
 			if ( $payment_method_changed && $type !== 'success' ) {
@@ -1607,9 +1594,15 @@ private function maybe_migrate_checkout_urls(): void {
 					if ( $order->is_paid() ) {
 						$this->clear_checkout_session_meta( $order, true );
 						if ( empty( $verification['idempotent'] ) ) {
+							// MMG's Checkout Response does not state the amount. Without a
+							// Transaction Lookup answer, staff compare it in the MMG portal.
 							$order->add_order_note(
 								$verification_source === 'hosted_callback'
-									? sprintf( 'MMG payment confirmed by the encrypted Checkout Response. Transaction ID: %s', $verified_txn_id )
+									? sprintf( 'MMG payment confirmed by the encrypted Checkout Response. Transaction ID: %s. ', $verified_txn_id )
+										. ( $lookup_configured
+											? 'MMG Transaction Lookup did not answer, so the amount was not confirmed with MMG.'
+											: 'MMG Transaction Lookup is not set up, so the amount was not confirmed with MMG.' )
+										. ' Check the amount in the MMG merchant portal before you send the order.'
 									: sprintf( 'MMG payment confirmed by authenticated Transaction Lookup. Transaction ID: %s', $verified_txn_id )
 							);
 						}
@@ -1653,7 +1646,7 @@ private function maybe_migrate_checkout_urls(): void {
 			}
 
 			$failed_status = MMGWC_Payment_Context::unpaid_status( $order, 'status_failed', 'failed' );
-			$order->update_status( $failed_status, sprintf( 'MMG payment not completed. Code: %s. Message: %s', $rc, $rm_text ) );
+			$order->update_status( $failed_status, sprintf( 'MMG payment not completed. Code: %s. Message: %s', $result_code, $rm_text ) );
 			$this->clear_checkout_session_meta( $order );
 			$this->add_customer_notice( 'Payment failed. Please try again.', 'error' );
 			return $this->retry_url( $order );
