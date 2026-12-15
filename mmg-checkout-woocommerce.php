@@ -230,6 +230,7 @@ add_action( 'plugins_loaded', function() {
 	}
 
 	require_once MMGWC_PLUGIN_DIR . 'includes/class-mmgwc-api.php';
+	require_once MMGWC_PLUGIN_DIR . 'includes/class-mmgwc-transaction-claim.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/class-mmgwc-payment-verifier.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/class-wc-gateway-mmgwc.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/class-wc-gateway-mmgwc-initiated.php';

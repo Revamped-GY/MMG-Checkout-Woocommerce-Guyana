@@ -136,6 +136,7 @@ final class MMGWC_Atomic_Option {
 	}
 }
 
+require dirname( __DIR__ ) . '/includes/class-mmgwc-transaction-claim.php';
 require dirname( __DIR__ ) . '/includes/class-mmgwc-payment-verifier.php';
 
 $failures = 0;
@@ -526,6 +527,19 @@ check( MMGWC_Payment_Verifier::renew_order_lock( 42 ) === true, 'The verifier re
 MMGWC_Payment_Verifier::release_order_lock( 42 );
 check( MMGWC_Payment_Verifier::acquire_order_lock( 42 ) === true, 'The verifier lock can be acquired after release.' );
 MMGWC_Payment_Verifier::release_order_lock( 42 );
+
+// One live MMG payment pays one order across payment methods: an ID an MMG transfer order holds cannot pay an
+// MMG Checkout order, whatever its spelling, and an MMG Checkout payment takes the shared claim itself.
+MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '020373216965960' ), '900' );
+$shared_response = base_response();
+$shared_response['transactionId'] = '20373216965960';
+$result = MMGWC_Payment_Verifier::verify_hosted_callback( new WC_Order( 60, base_meta() ), $shared_response, $hosted_only_config );
+check_code( $result, 'transaction_reused', 'A live MMG Checkout payment cannot use an ID an MMG transfer order holds.' );
+$shared_response['transactionId'] = '20373216965961';
+$result = MMGWC_Payment_Verifier::verify_hosted_callback( new WC_Order( 61, base_meta() ), $shared_response, $hosted_only_config );
+check( $result['valid'] === true, 'A live MMG Checkout payment with a free ID is accepted.' );
+check( ! MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '20373216965961' ), '901' ), 'The MMG Checkout payment holds the shared claim, so a transfer order cannot take it.' );
+check( MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '20373216965961' ), '61' ), 'The shared claim belongs to the order MMG Checkout paid.' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "{$failures} of {$tests} payment verifier tests failed.\n" );

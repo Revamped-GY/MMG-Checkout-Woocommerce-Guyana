@@ -7,9 +7,11 @@ All notable changes to MMG Checkout for WooCommerce are recorded here. The forma
 ### Added
 
 - New payment method "MMG Transfer with Transaction ID" (off by default). The customer, or someone paying for them such as a patient booked by a relative, sends the order total to the store's MMG merchant number in the MMG app and enters the MMG transaction ID at checkout. The order waits on hold with the ID in its note, the order screen and the emails until staff find the payment in the MMG merchant portal. Nothing is sent to MMG.
-- One MMG transaction ID can pay one order. Spaces, hyphens and leading zeros do not make a new ID, and an ID that already paid an order through MMG Checkout is refused. A cancelled or failed order frees its ID; if staff reopen it after the ID was used again, the order gets a warning note.
-- The order keeps the merchant number it was paid to, so the order screen stays right after the number changes.
-- Only the last four digits of the paying MMG number are kept. Only administrators can change the merchant number, the name shown in MMG and the description customers read above the payment steps.
+- One live MMG payment pays one order, whichever MMG payment method recorded it. MMG Checkout, approval requests and MMG transfer now share one claim for each transaction ID, so a receipt entered for a transfer order cannot pay an MMG Checkout order and the other way round. Spaces, hyphens and leading zeros do not make a new ID. Orders paid before this version are found by their saved transaction ID, binned orders included.
+- A cancelled or failed transfer order frees its ID. A new order that reuses it gets a note naming the cancelled order, in case the payment was refunded in MMG. If staff reopen a cancelled order after its ID was used again, the order goes back on hold and both orders get a warning note.
+- The order keeps the merchant number it was paid to. If the merchant number changes while a customer is paying, the order is stopped and the customer is told to contact the store.
+- Only the last four digits of the paying MMG number are kept. Only administrators can change the merchant number, the name shown in MMG, and the title and description customers read.
+- Transaction IDs are numbers, as MMG's own API reports them.
 - Shown only for orders in Guyana dollars, and only on the classic checkout and pay-for-order pages.
 
 ## [2.19.2] - 2026-12-15

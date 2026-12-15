@@ -14,7 +14,6 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 	public const META_TXN_ID = '_mmg_transfer_transaction_id';
 	public const META_PAYER_HINT = '_mmg_transfer_payer_hint';
 	public const META_MERCHANT_NUMBER = '_mmg_transfer_merchant_number';
-	private const CLAIM_PREFIX = 'mmgwc_transfer_claim_';
 	private const ORDER_LOCK_PREFIX = 'mmgwc_transfer_order_lock_';
 
 	public function __construct() {
@@ -61,7 +60,7 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 				'type' => 'text',
 				'default' => 'Pay by MMG transfer',
 				'desc_tip' => true,
-				'description' => 'Name of the payment method at checkout.',
+				'description' => 'Name of the payment method at checkout. Only administrators can change it.',
 			),
 			'description' => array(
 				'title' => 'Description',
@@ -127,6 +126,7 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		$name = self::merchant_name();
 		echo '<p class="mmgwc-transfer-step"><strong>Step 1.</strong> In the MMG app, send <strong>' . wp_kses_post( self::amount_due_html() ) . '</strong> to merchant number <strong class="mmgwc-transfer-number">' . esc_html( self::merchant_number() ) . '</strong>' . ( $name !== '' ? ' (' . esc_html( $name ) . ')' : '' ) . '.</p>';
 		echo '<p class="mmgwc-transfer-step"><strong>Step 2.</strong> Enter the transaction ID from the MMG receipt below.</p>';
+		echo '<input type="hidden" name="mmgwc_transfer_to" value="' . esc_attr( self::merchant_number() ) . '">';
 		woocommerce_form_field(
 			'mmgwc_transfer_txn',
 			array(
@@ -137,7 +137,7 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 				'input_class' => array( 'input-text' ),
 				'custom_attributes' => array(
 					'autocomplete' => 'off',
-					'autocapitalize' => 'characters',
+					'inputmode' => 'numeric',
 					'spellcheck' => 'false',
 					'maxlength' => '60',
 				),
@@ -173,12 +173,12 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 	}
 
 	/**
-	 * One form for each transaction ID: capitals, letters and digits only. Spaces, hyphens, dots, slashes and "#"
-	 * that people copy from a receipt are removed, so "1234-5678" and "12345678" are the same payment.
+	 * MMG transaction IDs are numbers, as MMG's own API reports them. Spaces, hyphens, dots, slashes and "#" copied
+	 * from a receipt are removed. Leading zeros are kept for display; the shared claim ignores them.
 	 */
 	public static function normalise_transaction_id( string $value ): string {
-		$value = strtoupper( (string) preg_replace( '/[\s\-.\/#]+/', '', $value ) );
-		return preg_match( '/^[A-Z0-9]{6,40}$/', $value ) ? $value : '';
+		$value = (string) preg_replace( '/[\s\-.\/#]+/', '', $value );
+		return preg_match( '/^\d{6,40}$/', $value ) ? $value : '';
 	}
 
 	public static function normalise_payer( string $value ): string {
@@ -190,7 +190,7 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		$txn = self::posted( 'mmgwc_transfer_txn' );
 		$payer = self::posted( 'mmgwc_transfer_payer' );
 		if ( self::normalise_transaction_id( $txn ) === '' ) {
-			wc_add_notice( 'Enter the MMG transaction ID from the MMG receipt. It has 6 to 40 letters and numbers.', 'error' );
+			wc_add_notice( 'Enter the MMG transaction ID from the MMG receipt. It is a number of at least 6 digits.', 'error' );
 			return false;
 		}
 		if ( trim( $payer ) !== '' && self::normalise_payer( $payer ) === '' ) {
@@ -201,28 +201,33 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 	}
 
 	/**
-	 * Leading zeros are ignored, so "0123456789" and "123456789" share one claim.
+	 * Another order that carries a transaction ID in its order data, or 0 (-1 when orders cannot be searched). The
+	 * shared claim is the real guard; this search also finds orders paid before the claim existed. It looks at
+	 * transfer orders in the given statuses and at every order, binned ones included, that MMG Checkout or an
+	 * approval request recorded with the ID.
+	 *
+	 * @param string        $transaction_id    Transaction ID.
+	 * @param int           $current_order_id  Order to leave out.
+	 * @param string[]|null $transfer_statuses Transfer order statuses to search; null for all but cancelled and failed.
+	 * @param bool          $hosted            Whether to search MMG Checkout and approval-request orders.
 	 */
-	private static function claim_key( string $transaction_id ): string {
-		$canonical = ltrim( $transaction_id, '0' );
-		return self::CLAIM_PREFIX . hash( 'sha256', $canonical === '' ? '0' : $canonical );
-	}
-
-	/**
-	 * The order that already holds a transaction ID, or 0. It looks at transfer orders that are not cancelled or
-	 * failed, and at every order the hosted MMG checkout or an approval request settled with that ID. A failed
-	 * search counts as used, so a database problem never lets a payment through twice.
-	 */
-	private static function order_using( string $transaction_id, int $current_order_id ): int {
+	private static function order_using( string $transaction_id, int $current_order_id, ?array $transfer_statuses = null, bool $hosted = true ): int {
 		if ( ! function_exists( 'wc_get_orders' ) ) {
 			return -1;
 		}
-		$values = array_values( array_unique( array( $transaction_id, ltrim( $transaction_id, '0' ), '0' . ltrim( $transaction_id, '0' ) ) ) );
-		$statuses = function_exists( 'wc_get_order_statuses' ) ? array_diff( array_keys( wc_get_order_statuses() ), array( 'wc-cancelled', 'wc-failed' ) ) : 'any';
-		$searches = array( array( self::META_TXN_ID, $statuses ) );
-		foreach ( array( 'MMGWC_META_PROCESSED_TXN_ID', 'MMGWC_META_TXN_ID', 'MMGWC_META_REVIEW_TXN_ID' ) as $constant ) {
+		$bare = ltrim( $transaction_id, '0' );
+		$values = array_values( array_unique( array( $transaction_id, $bare, '0' . $bare, '00' . $bare ) ) );
+		$all = function_exists( 'wc_get_order_statuses' ) ? array_keys( wc_get_order_statuses() ) : array();
+		if ( $transfer_statuses === null ) {
+			$transfer_statuses = $all ? array_values( array_diff( $all, array( 'wc-cancelled', 'wc-failed' ) ) ) : array( 'any' );
+		}
+		$searches = array();
+		if ( $transfer_statuses ) {
+			$searches[] = array( self::META_TXN_ID, $transfer_statuses );
+		}
+		foreach ( $hosted ? array( 'MMGWC_META_PROCESSED_TXN_ID', 'MMGWC_META_TXN_ID', 'MMGWC_META_REVIEW_TXN_ID' ) : array() as $constant ) {
 			if ( defined( $constant ) ) {
-				$searches[] = array( (string) constant( $constant ), 'any' );
+				$searches[] = array( (string) constant( $constant ), $all ? array_merge( $all, array( 'trash' ) ) : 'any' );
 			}
 		}
 		foreach ( $searches as $search ) {
@@ -290,34 +295,51 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 			return array( 'result' => 'failure' );
 		}
 		try {
-			return $this->place_on_hold( $order, $txn, $payer );
+			// Load the order again inside the lock: another request may have placed it a moment ago.
+			$fresh = class_exists( 'MMGWC_Payment_Context' ) && method_exists( 'MMGWC_Payment_Context', 'fresh_order' ) ? MMGWC_Payment_Context::fresh_order( (int) $order->get_id() ) : wc_get_order( $order->get_id() );
+			if ( ! $fresh instanceof WC_Order ) {
+				return array( 'result' => 'failure' );
+			}
+			if ( ! $fresh->needs_payment() ) {
+				return array(
+					'result' => 'success',
+					'redirect' => $this->get_return_url( $fresh ),
+				);
+			}
+			return $this->place_on_hold( $fresh, $txn, $payer );
 		} finally {
 			MMGWC_Atomic_Option::release_lock( $lock_key, $lock );
 		}
 	}
 
 	private function place_on_hold( WC_Order $order, string $txn, string $payer ): array {
-		$used_message = 'This MMG transaction ID is already used on another order. Check the receipt, or contact us if you think this is wrong.';
-		// One MMG transaction pays one order, so a receipt cannot be used twice, by this method or by MMG Checkout.
-		if ( self::order_using( $txn, (int) $order->get_id() ) !== 0 ) {
-			wc_add_notice( $used_message, 'error' );
+		$shown_to = self::posted( 'mmgwc_transfer_to' );
+		if ( $shown_to !== '' && $shown_to !== self::merchant_number() ) {
+			wc_add_notice( 'Our MMG merchant number changed while you were paying. If you already sent the money, contact us with the transaction ID. Otherwise check the new number and try again.', 'error' );
 			return array( 'result' => 'failure' );
 		}
-		if ( ! MMGWC_Atomic_Option::reserve( self::claim_key( $txn ), (string) $order->get_id() ) ) {
+		$used_message = 'This MMG transaction ID is already used on another order. Check the receipt, or contact us if you think this is wrong.';
+		// One MMG payment pays one order, whichever MMG payment method recorded it.
+		if ( self::order_using( $txn, (int) $order->get_id() ) !== 0 || ! MMGWC_Transaction_Claim::reserve( $txn, (int) $order->get_id() ) ) {
 			wc_add_notice( $used_message, 'error' );
 			return array( 'result' => 'failure' );
 		}
 
 		$previous = (string) $order->get_meta( self::META_TXN_ID );
-		if ( $previous !== '' && self::claim_key( $previous ) !== self::claim_key( $txn ) ) {
-			MMGWC_Atomic_Option::delete_if_owned( self::claim_key( $previous ), (string) $order->get_id() );
+		if ( $previous !== '' && MMGWC_Transaction_Claim::key( $previous ) !== MMGWC_Transaction_Claim::key( $txn ) ) {
+			MMGWC_Transaction_Claim::release( $previous, (int) $order->get_id() );
 		}
+		// An ID freed by a cancelled or failed order may be a payment that was refunded in MMG since.
+		$earlier = self::order_using( $txn, (int) $order->get_id(), array( 'wc-cancelled', 'wc-failed' ), false );
 		$order->update_meta_data( self::META_TXN_ID, $txn );
 		$order->update_meta_data( self::META_MERCHANT_NUMBER, self::merchant_number() );
 		if ( $payer !== '' ) {
 			$order->update_meta_data( self::META_PAYER_HINT, '***' . substr( $payer, -4 ) );
 		} else {
 			$order->delete_meta_data( self::META_PAYER_HINT );
+		}
+		if ( $earlier > 0 ) {
+			$order->add_order_note( sprintf( 'This MMG transaction ID was also entered on order #%d, which was cancelled or failed. Check that the payment was not refunded in MMG.', $earlier ) );
 		}
 		$order->update_status(
 			'on-hold',
@@ -354,20 +376,21 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		}
 		$txn = (string) $order->get_meta( self::META_TXN_ID );
 		if ( $txn !== '' ) {
-			MMGWC_Atomic_Option::delete_if_owned( self::claim_key( $txn ), (string) $order->get_id() );
+			MMGWC_Transaction_Claim::release( $txn, (int) $order->get_id() );
 		}
 	}
 
 	/**
-	 * A cancelled or failed order that staff reopen takes its transaction ID back. When another order has used the
-	 * ID in the meantime, the order gets a warning note, so staff check both before they ship.
+	 * An order that moves into on-hold, Processing or Completed from cancelled, failed or pending takes its transaction
+	 * ID back. When another order holds the ID, the order is put on hold and both orders get a note, so staff check
+	 * the payment before they ship either.
 	 *
 	 * @param int    $order_id Order ID.
 	 * @param string $from     Old status.
 	 * @param string $to       New status.
 	 */
 	public static function reclaim_on_reopen( $order_id, $from, $to ): void {
-		if ( ! in_array( $from, array( 'cancelled', 'failed' ), true ) || ! in_array( $to, array( 'on-hold', 'processing', 'completed' ), true ) ) {
+		if ( ! in_array( $from, array( 'cancelled', 'failed', 'pending' ), true ) || ! in_array( $to, array( 'on-hold', 'processing', 'completed' ), true ) ) {
 			return;
 		}
 		$order = wc_get_order( $order_id );
@@ -378,20 +401,28 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		if ( $txn === '' ) {
 			return;
 		}
-		$other = self::order_using( $txn, (int) $order->get_id() );
-		$claimed = MMGWC_Atomic_Option::reserve( self::claim_key( $txn ), (string) $order->get_id() );
-		if ( $other === 0 && $claimed ) {
-			return;
+		$id = (int) $order->get_id();
+		$other = self::order_using( $txn, $id );
+		if ( MMGWC_Transaction_Claim::reserve( $txn, $id ) ) {
+			if ( $other === 0 ) {
+				return;
+			}
+		} else {
+			$owner = MMGWC_Transaction_Claim::owner( $txn );
+			$other = $owner > 0 && $owner !== $id ? $owner : $other;
 		}
-		if ( $other <= 0 && class_exists( 'MMGWC_Atomic_Option' ) ) {
-			$owner = (int) MMGWC_Atomic_Option::reserved_value( self::claim_key( $txn ) );
-			$other = $owner > 0 && $owner !== (int) $order->get_id() ? $owner : $other;
+		$warning = $other > 0
+			? sprintf( 'MMG transaction ID %1$s is also used on order #%2$d. One MMG payment pays one order. Check both orders in the MMG merchant portal before you ship either.', $txn, $other )
+			: sprintf( 'Could not confirm that MMG transaction ID %s is not used on another order. Check the MMG merchant portal before you ship.', $txn );
+		if ( $to === 'on-hold' ) {
+			$order->add_order_note( 'Warning: ' . $warning );
+		} else {
+			$order->update_status( 'on-hold', 'Put back on hold. ' . $warning );
 		}
-		$order->add_order_note(
-			$other > 0
-				? sprintf( 'Warning: MMG transaction ID %1$s is also used on order #%2$d. One MMG payment pays one order. Check both orders in the MMG merchant portal before you ship either.', $txn, $other )
-				: sprintf( 'Warning: could not confirm that MMG transaction ID %s is not used on another order. Check the MMG merchant portal before you ship.', $txn )
-		);
+		$other_order = $other > 0 ? wc_get_order( $other ) : false;
+		if ( $other_order instanceof WC_Order ) {
+			$other_order->add_order_note( sprintf( 'Warning: MMG transaction ID %1$s was also entered on order #%2$d. Check both orders in the MMG merchant portal before you ship either.', $txn, $id ) );
+		}
 	}
 
 	/**
@@ -407,7 +438,7 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 			return $value;
 		}
 		$old_value = is_array( $old_value ) ? $old_value : array();
-		foreach ( array( 'merchant_number', 'merchant_name', 'description' ) as $key ) {
+		foreach ( array( 'merchant_number', 'merchant_name', 'title', 'description' ) as $key ) {
 			if ( array_key_exists( $key, $old_value ) ) {
 				$value[ $key ] = $old_value[ $key ];
 			} else {

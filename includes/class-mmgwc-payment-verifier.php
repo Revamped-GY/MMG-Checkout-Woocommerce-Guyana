@@ -176,19 +176,19 @@ final class MMGWC_Payment_Verifier {
 			$order_status = method_exists( $order, 'get_status' ) ? (string) $order->get_status() : '';
 			$closed_status = in_array( $order_status, array( 'refunded', 'trash', 'cancelled', 'failed' ), true );
 			if ( $closed_status || $payment_method_changed ) {
-				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id() ) ) {
+				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode ) ) {
 					return self::failure( 'transaction_reused', 'The MMG transaction ID is already claimed by another order.' );
 				}
 				return self::settlement_review( $transaction_id );
 			}
 			if ( $processed_transaction_id !== '' && hash_equals( $processed_transaction_id, $transaction_id ) && $order->is_paid() ) {
-				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id() ) ) {
+				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode ) ) {
 					return self::failure( 'transaction_reused', 'The MMG transaction ID is already claimed by another order.' );
 				}
 				return self::success( $transaction_id, true, 'hosted_callback' );
 			}
 			if ( $order->is_paid() ) {
-				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id() ) ) {
+				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode ) ) {
 					return self::failure( 'transaction_reused', 'The MMG transaction ID is already claimed by another order.' );
 				}
 				return self::settlement_review( $transaction_id );
@@ -199,7 +199,7 @@ final class MMGWC_Payment_Verifier {
 			if ( $order_status !== 'on-hold' ) {
 				return self::failure( 'unexpected_order_state', 'The order no longer expects this payment.' );
 			}
-			$held_after_payment = self::held_after_payment( $order, $processed_transaction_id, $transaction_id, $transaction_scope );
+			$held_after_payment = self::held_after_payment( $order, $processed_transaction_id, $transaction_id, $transaction_scope, $order_mode );
 			if ( $held_after_payment !== null ) {
 				return $held_after_payment;
 			}
@@ -208,7 +208,7 @@ final class MMGWC_Payment_Verifier {
 		if ( $processed_transaction_id !== '' && ! hash_equals( $processed_transaction_id, $transaction_id ) ) {
 			return self::failure( 'different_transaction_processed', 'The order already records a different MMG payment.' );
 		}
-		if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id() ) ) {
+		if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode ) ) {
 			return self::failure( 'transaction_reused', 'The MMG transaction ID is already claimed by another order.' );
 		}
 
@@ -338,19 +338,19 @@ final class MMGWC_Payment_Verifier {
 				&& $processed_transaction_id === ''
 				&& in_array( $order_status, array( 'cancelled', 'failed' ), true );
 			if ( $closed_status && ! $allow_new_initiated_late_settlement ) {
-				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id() ) ) {
+				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode ) ) {
 					return self::failure( 'transaction_reused', 'The MMG transaction ID is already claimed by another order.' );
 				}
 				return self::settlement_review( $transaction_id );
 			}
 			if ( $payment_method_changed ) {
-				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id() ) ) {
+				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode ) ) {
 					return self::failure( 'transaction_reused', 'The MMG transaction ID is already claimed by another order.' );
 				}
 				return self::settlement_review( $transaction_id );
 			}
 			if ( $processed_transaction_id !== '' && hash_equals( $processed_transaction_id, $transaction_id ) && $order->is_paid() ) {
-				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id() ) ) {
+				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode ) ) {
 					return self::failure( 'transaction_reused', 'The MMG transaction ID is already claimed by another order.' );
 				}
 				return self::success( $transaction_id, true );
@@ -360,13 +360,13 @@ final class MMGWC_Payment_Verifier {
 				&& $processed_transaction_id !== ''
 				&& hash_equals( $processed_transaction_id, $transaction_id );
 			if ( $allow_initiated_completion_retry ) {
-				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id() ) ) {
+				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode ) ) {
 					return self::failure( 'transaction_reused', 'The MMG transaction ID is already claimed by another order.' );
 				}
 				return self::success( $transaction_id, true );
 			}
 			if ( $order->is_paid() ) {
-				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id() ) ) {
+				if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode ) ) {
 					return self::failure( 'transaction_reused', 'The MMG transaction ID is already claimed by another order.' );
 				}
 				return self::settlement_review( $transaction_id );
@@ -375,7 +375,7 @@ final class MMGWC_Payment_Verifier {
 			// verify_hosted_callback().
 			$checkout_on_hold = $verification_payment_method === 'mmg_checkout' && $order_status === 'on-hold';
 			if ( $checkout_on_hold ) {
-				$held_after_payment = self::held_after_payment( $order, $processed_transaction_id, $transaction_id, $transaction_scope );
+				$held_after_payment = self::held_after_payment( $order, $processed_transaction_id, $transaction_id, $transaction_scope, $order_mode );
 				if ( $held_after_payment !== null ) {
 					return $held_after_payment;
 				}
@@ -388,7 +388,7 @@ final class MMGWC_Payment_Verifier {
 		if ( $processed_transaction_id !== '' && ! hash_equals( $processed_transaction_id, $transaction_id ) ) {
 			return self::failure( 'different_transaction_processed', 'The order already records a different MMG payment.' );
 		}
-		if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id() ) ) {
+		if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode ) ) {
 			return self::failure( 'transaction_reused', 'The MMG transaction ID is already claimed by another order.' );
 		}
 
@@ -408,14 +408,14 @@ final class MMGWC_Payment_Verifier {
 	 * payment is not recorded again; a different one goes to the store's review
 	 * as a possible second payment. Returns null for an order never paid.
 	 */
-	private static function held_after_payment( WC_Order $order, string $processed_transaction_id, string $transaction_id, string $transaction_scope ): ?array {
+	private static function held_after_payment( WC_Order $order, string $processed_transaction_id, string $transaction_id, string $transaction_scope, string $order_mode ): ?array {
 		if ( ! self::was_paid_before( $order ) ) {
 			return null;
 		}
 		if ( $processed_transaction_id !== '' && hash_equals( $processed_transaction_id, $transaction_id ) ) {
 			return self::failure( 'unexpected_order_state', 'This MMG payment is already recorded on the order.' );
 		}
-		if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id() ) ) {
+		if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode ) ) {
 			return self::failure( 'transaction_reused', 'The MMG transaction ID is already claimed by another order.' );
 		}
 		return self::settlement_review( $transaction_id );
@@ -575,9 +575,14 @@ final class MMGWC_Payment_Verifier {
 	 * operation. The claim is retained because a settled transaction must never
 	 * be reused by another order.
 	 */
-	private static function claim_transaction( string $scope, string $transaction_id, int $order_id ): bool {
+	private static function claim_transaction( string $scope, string $transaction_id, int $order_id, string $mode ): bool {
 		$key = 'mmgwc_transaction_claim_' . hash( 'sha256', $scope . '|' . $transaction_id );
-		return MMGWC_Atomic_Option::reserve( $key, (string) $order_id );
+		if ( ! MMGWC_Atomic_Option::reserve( $key, (string) $order_id ) ) {
+			return false;
+		}
+		// A live payment also takes the claim every payment method shares, so a receipt already entered for an MMG
+		// transfer order cannot pay this order too. Sandbox payments are test money and never block live ones.
+		return $mode !== 'live' || ! class_exists( 'MMGWC_Transaction_Claim' ) || MMGWC_Transaction_Claim::reserve( $transaction_id, $order_id );
 	}
 
 	private static function transaction_scope( string $mode, array $config ): string {
