@@ -45,6 +45,7 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		add_action( 'woocommerce_order_status_cancelled', array( __CLASS__, 'release_claim' ) );
 		add_action( 'woocommerce_order_status_failed', array( __CLASS__, 'release_claim' ) );
 		add_action( 'woocommerce_before_order_object_save', array( __CLASS__, 'reclaim_before_save' ) );
+		add_action( 'woocommerce_before_delete_order', array( __CLASS__, 'release_claim' ) );
 	}
 
 	public function init_form_fields() {
@@ -381,10 +382,11 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 	}
 
 	/**
-	 * An order that moves into on-hold, Processing or Completed from cancelled, failed or pending takes its transaction
-	 * ID back. When another order holds the ID, the order is saved on hold instead and both orders get a note, so
-	 * staff check the payment before they ship either. This runs before the order is saved, so WooCommerce sends
-	 * the customer the on-hold email, not a "processing" one, and no later save of another copy undoes it.
+	 * A transfer order may only be paid, or reopened on hold, while it holds the claim on its transaction ID. A move
+	 * into a paid status (Processing, Completed and any custom paid status), or into on-hold from cancelled, failed or
+	 * pending, takes the claim; when another order holds the ID, the order is saved on hold instead and both orders
+	 * get a note, so staff check the payment before they ship either. This runs before the order is saved, so
+	 * WooCommerce sends the on-hold email, not a "processing" one, and no later save of another copy undoes it.
 	 *
 	 * @param WC_Order $order Order about to be saved.
 	 */
@@ -396,10 +398,13 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		if ( ! isset( $changes['status'] ) ) {
 			return;
 		}
-		$saved = $order->get_data();
+		$saved = method_exists( $order, 'get_base_data' ) ? $order->get_base_data() : $order->get_data();
 		$from = (string) ( $saved['status'] ?? '' );
 		$to = (string) $changes['status'];
-		if ( ! in_array( $from, array( 'cancelled', 'failed', 'pending' ), true ) || ! in_array( $to, array( 'on-hold', 'processing', 'completed' ), true ) ) {
+		$paid = function_exists( 'wc_get_is_paid_statuses' ) ? (array) wc_get_is_paid_statuses() : array( 'processing', 'completed' );
+		$to_paid = in_array( $to, $paid, true ) && ! in_array( $from, $paid, true );
+		$reopened = $to === 'on-hold' && in_array( $from, array( 'cancelled', 'failed', 'pending' ), true );
+		if ( ! $to_paid && ! $reopened ) {
 			return;
 		}
 		$txn = (string) $order->get_meta( self::META_TXN_ID );
@@ -423,12 +428,9 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 			$order->add_order_note( 'Warning: ' . $warning );
 		} else {
 			$order->set_status( 'on-hold', 'Kept on hold. ' . $warning );
-			if ( empty( $saved['date_paid'] ) ) {
-				$order->set_date_paid( null );
-			}
-			if ( empty( $saved['date_completed'] ) ) {
-				$order->set_date_completed( null );
-			}
+			// Moving to a paid status stamped new payment and completion dates; keep the saved ones.
+			$order->set_date_paid( $saved['date_paid'] ?? null );
+			$order->set_date_completed( $saved['date_completed'] ?? null );
 		}
 		$other_order = $other > 0 ? wc_get_order( $other ) : false;
 		if ( $other_order instanceof WC_Order ) {

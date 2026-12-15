@@ -208,7 +208,7 @@ final class MMGWC_Payment_Verifier {
 		if ( $processed_transaction_id !== '' && ! hash_equals( $processed_transaction_id, $transaction_id ) ) {
 			return self::failure( 'different_transaction_processed', 'The order already records a different MMG payment.' );
 		}
-		if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode ) ) {
+		if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode, true ) ) {
 			return self::failure( 'transaction_reused', 'The MMG transaction ID is already claimed by another order.' );
 		}
 
@@ -249,10 +249,15 @@ final class MMGWC_Payment_Verifier {
 			array( 'transactionId', 'TransactionId', 'transactionReference', 'transactionReceipt', 'executionId' )
 		);
 
-		return self::verify_lookup_for_order( $order, $transaction_id, $lookup, $config, $snapshot );
+		return self::verify_lookup_for_order( $order, $transaction_id, $lookup, $config, $snapshot, true );
 	}
 
-	public static function verify_lookup_for_order( WC_Order $order, string $transaction_id, array $lookup, array $config, array $snapshot = array() ): array {
+	/**
+	 * @param bool $bound True when MMG tied this transaction to this order (a hosted callback's merchant transaction
+	 *                    ID, an approval request's own reference). Only then may it take the shared claim from an MMG
+	 *                    transfer order that typed the same ID. An ID staff type is never bound.
+	 */
+	public static function verify_lookup_for_order( WC_Order $order, string $transaction_id, array $lookup, array $config, array $snapshot = array(), bool $bound = false ): array {
 		$live_payment_method = $order->get_payment_method();
 		$verification_payment_method = isset( $snapshot['payment_method'] ) && is_string( $snapshot['payment_method'] )
 			? trim( $snapshot['payment_method'] )
@@ -388,7 +393,7 @@ final class MMGWC_Payment_Verifier {
 		if ( $processed_transaction_id !== '' && ! hash_equals( $processed_transaction_id, $transaction_id ) ) {
 			return self::failure( 'different_transaction_processed', 'The order already records a different MMG payment.' );
 		}
-		if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode ) ) {
+		if ( ! self::claim_transaction( $transaction_scope, $transaction_id, (int) $order->get_id(), $order_mode, $bound ) ) {
 			return self::failure( 'transaction_reused', 'The MMG transaction ID is already claimed by another order.' );
 		}
 
@@ -575,15 +580,15 @@ final class MMGWC_Payment_Verifier {
 	 * operation. The claim is retained because a settled transaction must never
 	 * be reused by another order.
 	 */
-	private static function claim_transaction( string $scope, string $transaction_id, int $order_id, string $mode ): bool {
+	private static function claim_transaction( string $scope, string $transaction_id, int $order_id, string $mode, bool $may_take = false ): bool {
 		$key = 'mmgwc_transaction_claim_' . hash( 'sha256', $scope . '|' . $transaction_id );
 		if ( ! MMGWC_Atomic_Option::reserve( $key, (string) $order_id ) ) {
 			return false;
 		}
-		// A live payment also takes the claim every payment method shares, so one payment never pays two orders. MMG
-		// confirmed this payment, so it takes the claim from an MMG transfer order that typed the same ID. Sandbox
-		// payments are test money and never touch live claims.
-		return $mode !== 'live' || MMGWC_Transaction_Claim::reserve( $transaction_id, $order_id ) || MMGWC_Transaction_Claim::take_from_transfer_order( $transaction_id, $order_id );
+		// A live payment also takes the claim every payment method shares, so one payment never pays two orders. When
+		// MMG tied this payment to this order, it takes the claim from an MMG transfer order that typed the same ID.
+		// Sandbox payments are test money and never touch live claims.
+		return $mode !== 'live' || MMGWC_Transaction_Claim::reserve( $transaction_id, $order_id ) || ( $may_take && MMGWC_Transaction_Claim::take_from_transfer_order( $transaction_id, $order_id ) );
 	}
 
 	private static function transaction_scope( string $mode, array $config ): string {

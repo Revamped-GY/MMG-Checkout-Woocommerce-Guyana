@@ -36,24 +36,34 @@ final class MMGWC_Transaction_Claim {
 	 */
 	public static function take_from_transfer_order( string $transaction_id, int $order_id ): bool {
 		$key = self::key( $transaction_id );
-		$owner = MMGWC_Atomic_Option::reserved_value( $key );
-		if ( $owner === null ) {
-			return self::reserve( $transaction_id, $order_id );
+		// A cancelled transfer order can free the claim between the read and the swap, so look again.
+		for ( $attempt = 0; $attempt < 3; $attempt++ ) {
+			$owner = MMGWC_Atomic_Option::reserved_value( $key );
+			if ( $owner === null ) {
+				if ( self::reserve( $transaction_id, $order_id ) ) {
+					return true;
+				}
+				continue;
+			}
+			if ( (int) $owner === $order_id ) {
+				return true;
+			}
+			$holder = function_exists( 'wc_get_order' ) ? wc_get_order( (int) $owner ) : false;
+			if ( ! $holder instanceof WC_Order || $holder->get_payment_method() !== 'mmg_transfer' ) {
+				return false;
+			}
+			if ( ! MMGWC_Atomic_Option::replace_reserved_value( $key, $owner, (string) $order_id ) ) {
+				continue;
+			}
+			$note = sprintf( 'MMG confirmed that transaction %1$s paid order #%2$d, so it cannot pay this order. Contact the customer before you ship.', $transaction_id, $order_id );
+			if ( $holder->has_status( array( 'on-hold', 'pending' ) ) ) {
+				$holder->add_order_note( $note );
+			} else {
+				$holder->update_status( 'on-hold', $note );
+			}
+			return true;
 		}
-		$holder = function_exists( 'wc_get_order' ) ? wc_get_order( (int) $owner ) : false;
-		if ( ! $holder instanceof WC_Order || $holder->get_payment_method() !== 'mmg_transfer' || (int) $owner === $order_id ) {
-			return false;
-		}
-		if ( ! MMGWC_Atomic_Option::replace_reserved_value( $key, $owner, (string) $order_id ) ) {
-			return false;
-		}
-		$note = sprintf( 'MMG confirmed that transaction %1$s paid order #%2$d, so it cannot pay this order. Contact the customer before you ship.', $transaction_id, $order_id );
-		if ( $holder->has_status( array( 'processing', 'completed' ) ) ) {
-			$holder->update_status( 'on-hold', $note );
-		} else {
-			$holder->add_order_note( $note );
-		}
-		return true;
+		return false;
 	}
 
 	/**
