@@ -84,7 +84,7 @@ Keys and passwords are encrypted in your WordPress database. You can also set th
 = 2.20.0 =
 
 * New payment method: MMG transfer with a transaction ID. The customer, or someone paying for them, sends the total to your MMG merchant number in the MMG app and enters the transaction ID at checkout. The order waits on hold until you find the payment in the MMG merchant portal. Classic checkout only.
-* One live MMG payment now pays one order across MMG Checkout, approval requests and MMG transfer, even when the settings or API host change. A transaction ID already used by another order is refused; the ID of a paid order that was deleted can be used again after a warning to check the payment date.
+* One live MMG payment now pays one order across MMG Checkout, approval requests and MMG transfer, even when the settings or API host change. A transaction ID already used by another order is refused; the ID of an order that was deleted can be used again after a warning to check the payment date.
 
 = 2.19.2 =
 

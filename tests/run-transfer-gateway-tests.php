@@ -72,7 +72,10 @@ class WC_Order {
 		$this->meta[ $key ] = $value;
 	}
 
+	public $meta_saves = 0;
+
 	public function save_meta_data() {
+		$this->meta_saves++;
 	}
 
 	public function delete_meta_data( $key ) {
@@ -581,7 +584,7 @@ WC_Gateway_MMGWC_Transfer::release_claim_on_delete( 190 );
 transfer_check( claim_owner( '190190190' ) === '190', 'Deleting a paid order keeps its claim.' );
 unset( $test_orders[190] );
 transfer_check( pay( $gateway, 201, '190190190' ) === 'success' && claim_owner( '190190190' ) === '201', 'A new order can use the ID of a deleted paid order.' );
-transfer_check( strpos( implode( ' ', $test_orders[201]->notes ), 'used on order #190, which was paid and has since been deleted' ) !== false, 'It gets a warning to check the payment date.' );
+transfer_check( strpos( implode( ' ', $test_orders[201]->notes ), 'used on order #190, which has since been deleted and may have been paid' ) !== false, 'It gets a warning to check the payment date.' );
 transfer_check( in_array( array( 'WC_Gateway_MMGWC_Transfer', 'release_claim_on_delete' ), $test_actions['woocommerce_before_delete_order'] ?? array(), true ), 'HPOS deletion checks whether the order was paid.' );
 
 // Staff mark a held order paid after the order that took its ID was paid and deleted: warned first, then allowed.
@@ -590,7 +593,7 @@ $test_orders[204]->status = 'on-hold';
 $test_orders[204]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '204204204';
 MMGWC_Atomic_Option::$store[ MMGWC_Transaction_Claim::key( '204204204' ) ] = '205';
 $test_orders[204]->update_status( 'processing' );
-transfer_check( $test_orders[204]->status === 'on-hold' && strpos( (string) end( $test_orders[204]->notes ), 'order #205, which was paid and has since been deleted' ) !== false, 'Marking it paid is refused once, with a warning about the deleted order.' );
+transfer_check( $test_orders[204]->status === 'on-hold' && strpos( (string) end( $test_orders[204]->notes ), 'order #205, which has since been deleted and may have been paid' ) !== false, 'Marking it paid is refused once, with a warning about the deleted order.' );
 transfer_check( claim_owner( '204204204' ) === '204', 'The order now holds the ID.' );
 $test_orders[204]->update_status( 'processing' );
 transfer_check( $test_orders[204]->status === 'processing', 'Staff can then mark it paid.' );
@@ -604,7 +607,7 @@ $test_race_after_write = function () {
 	MMGWC_Atomic_Option::$store[ MMGWC_Transaction_Claim::key( '208208208' ) ] = '209';
 };
 $test_orders[208]->update_status( 'processing' );
-transfer_check( $test_orders[208]->status === 'on-hold' && strpos( (string) end( $test_orders[208]->notes ), 'order #209, which was paid and has since been deleted' ) !== false, 'An order whose ID passed to a since-deleted order during the save goes back on hold with a warning.' );
+transfer_check( $test_orders[208]->status === 'on-hold' && strpos( (string) end( $test_orders[208]->notes ), 'order #209, which has since been deleted and may have been paid' ) !== false, 'An order whose ID passed to a since-deleted order during the save goes back on hold with a warning.' );
 
 // payment_complete() records no payment for a transfer order whose ID another order holds.
 $test_orders[206] = new WC_Order( 206 );
@@ -619,6 +622,15 @@ transfer_check( strpos( (string) end( $test_orders[206]->notes ), 'Payment not r
 $notes_before = count( $test_orders[206]->notes );
 WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[206] );
 transfer_check( count( $test_orders[206]->notes ) === $notes_before, 'A retried call adds no more notes.' );
+transfer_check( $test_orders[206]->meta_saves === 1, 'The note is recorded on the order once.' );
+$test_orders[212] = new WC_Order( 212 );
+$test_orders[212]->method = 'mmg_checkout';
+MMGWC_Transaction_Claim::release( '206206206', 207 );
+MMGWC_Transaction_Claim::reserve( '206206206', 212 );
+WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[206] );
+transfer_check( count( $test_orders[206]->notes ) === $notes_before + 1 && strpos( (string) end( $test_orders[206]->notes ), 'order #212' ) !== false, 'A different order holding the ID gets its own note.' );
+MMGWC_Transaction_Claim::release( '206206206', 212 );
+MMGWC_Transaction_Claim::reserve( '206206206', 207 );
 transfer_check( WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[207] ) === $valid, 'Other payment methods are not affected.' );
 MMGWC_Transaction_Claim::release( '206206206', 207 );
 MMGWC_Transaction_Claim::reserve( '206206206', 206 );
@@ -628,7 +640,7 @@ $test_orders[210] = new WC_Order( 210 );
 $test_orders[210]->status = 'on-hold';
 $test_orders[210]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '210210210';
 MMGWC_Atomic_Option::$store[ MMGWC_Transaction_Claim::key( '210210210' ) ] = '211';
-transfer_check( WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[210] ) === array() && strpos( (string) end( $test_orders[210]->notes ), 'order #211, which was paid and has since been deleted' ) !== false, 'payment_complete() for a deleted paid order\'s ID is refused once with a warning.' );
+transfer_check( WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[210] ) === array() && strpos( (string) end( $test_orders[210]->notes ), 'order #211, which has since been deleted and may have been paid' ) !== false, 'payment_complete() for a deleted paid order\'s ID is refused once with a warning.' );
 transfer_check( claim_owner( '210210210' ) === '210' && WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[210] ) === $valid, 'The next call goes through.' );
 transfer_check( in_array( array( 'WC_Gateway_MMGWC_Transfer', 'payment_complete_statuses' ), $test_actions['woocommerce_valid_order_statuses_for_payment_complete'] ?? array(), true ), 'The filter is registered.' );
 

@@ -387,7 +387,7 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 	}
 
 	private static function deleted_warning( string $txn, int $deleted_order_id ): string {
-		return sprintf( 'MMG transaction ID %1$s was used on order #%2$d, which was paid and has since been deleted. Check the payment date in the MMG merchant portal before you ship.', $txn, $deleted_order_id );
+		return sprintf( 'MMG transaction ID %1$s was used on order #%2$d, which has since been deleted and may have been paid. Check the payment date in the MMG merchant portal before you ship.', $txn, $deleted_order_id );
 	}
 
 	/**
@@ -479,6 +479,10 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		$replaced = 0;
 		if ( ! wc_get_order( $owner ) && MMGWC_Transaction_Claim::reserve( $txn, $id, $replaced ) && $replaced === 0 ) {
 			return $statuses;
+		}
+		if ( $replaced === 0 ) {
+			// Another order may have taken the ID in the meantime: name the order that holds it now.
+			$owner = MMGWC_Transaction_Claim::owner( $txn );
 		}
 		$note = $replaced > 0
 			? 'Payment not recorded. ' . self::deleted_warning( $txn, $replaced )
