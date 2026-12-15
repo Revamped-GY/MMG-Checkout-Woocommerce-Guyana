@@ -6,6 +6,9 @@ declare(strict_types=1);
 // and only administrators change the merchant number.
 
 define( 'ABSPATH', __DIR__ . '/' );
+define( 'MMGWC_META_PROCESSED_TXN_ID', '_mmg_processed_transaction_id' );
+define( 'MMGWC_META_TXN_ID', '_mmg_transaction_id' );
+define( 'MMGWC_META_REVIEW_TXN_ID', '_mmg_review_transaction_id' );
 
 class WC_Payment_Gateway {
 	public $id = '';
@@ -15,6 +18,10 @@ class WC_Payment_Gateway {
 	public $description = '';
 	public $settings = array();
 	public $form_fields = array();
+	public $method_title = '';
+	public $method_description = '';
+	public $has_fields = false;
+	public $supports = array();
 
 	public function init_settings() {
 		$this->settings = get_option( 'woocommerce_' . $this->id . '_settings', array() );
@@ -69,6 +76,10 @@ class WC_Order {
 		unset( $this->meta[ $key ] );
 	}
 
+	public function add_order_note( $note ) {
+		$this->notes[] = $note;
+	}
+
 	public function update_status( $status, $note = '' ) {
 		$this->status = $status;
 		$this->notes[] = $note;
@@ -106,6 +117,22 @@ final class MMGWC_Atomic_Option {
 		if ( isset( self::$store[ $key ] ) && self::$store[ $key ] === $owned_value ) {
 			unset( self::$store[ $key ] );
 		}
+	}
+
+	public static function reserved_value( string $key ): ?string {
+		return self::$store[ $key ] ?? null;
+	}
+
+	public static function acquire_lock( string $key, int $ttl_seconds ): string {
+		if ( isset( self::$store[ $key ] ) ) {
+			return '';
+		}
+		self::$store[ $key ] = 'lock|' . $key;
+		return self::$store[ $key ];
+	}
+
+	public static function release_lock( string $key, string $owned_value ): void {
+		self::delete_if_owned( $key, $owned_value );
 	}
 }
 
@@ -174,6 +201,24 @@ function esc_html( $text ) {
 function esc_url( $url ) {
 	return (string) $url;
 }
+function wc_get_order_statuses() {
+	return array( 'wc-pending' => 'Pending', 'wc-on-hold' => 'On hold', 'wc-processing' => 'Processing', 'wc-completed' => 'Completed', 'wc-cancelled' => 'Cancelled', 'wc-failed' => 'Failed' );
+}
+// Finds orders by one meta key whose value is in a list, optionally by status, like WooCommerce's order query.
+function wc_get_orders( $args ) {
+	global $test_orders;
+	$clause = $args['meta_query'][0];
+	$ids = array();
+	foreach ( $test_orders as $id => $order ) {
+		if ( is_array( $args['status'] ) && ! in_array( 'wc-' . $order->status, $args['status'], true ) ) {
+			continue;
+		}
+		if ( in_array( $order->get_meta( $clause['key'] ), $clause['value'], true ) ) {
+			$ids[] = $id;
+		}
+	}
+	return $ids;
+}
 
 require dirname( __DIR__ ) . '/includes/class-wc-gateway-mmgwc-transfer.php';
 
@@ -188,7 +233,8 @@ function transfer_check( bool $condition, string $message ): void {
 
 // Transaction IDs and payer numbers.
 transfer_check( WC_Gateway_MMGWC_Transfer::normalise_transaction_id( ' mp 1234 5678 ' ) === 'MP12345678', 'Spaces are removed and letters raised to capitals.' );
-transfer_check( WC_Gateway_MMGWC_Transfer::normalise_transaction_id( 'ABC-123456' ) === 'ABC-123456', 'Hyphens inside an ID are kept.' );
+transfer_check( WC_Gateway_MMGWC_Transfer::normalise_transaction_id( 'ABC-123456' ) === 'ABC123456', 'Hyphens are removed.' );
+transfer_check( WC_Gateway_MMGWC_Transfer::normalise_transaction_id( '#1234.5678/90' ) === '1234567890', 'Dots, slashes and # are removed.' );
 transfer_check( WC_Gateway_MMGWC_Transfer::normalise_transaction_id( '12345' ) === '', 'Five characters is too short.' );
 transfer_check( WC_Gateway_MMGWC_Transfer::normalise_transaction_id( str_repeat( '9', 41 ) ) === '', 'More than 40 characters is refused.' );
 transfer_check( WC_Gateway_MMGWC_Transfer::normalise_transaction_id( '<script>1234' ) === '', 'Markup is refused.' );
@@ -227,6 +273,8 @@ transfer_check( $order->get_meta( WC_Gateway_MMGWC_Transfer::META_PAYER_HINT ) =
 transfer_check( strpos( implode( ' ', $order->notes ), '6009876' ) === false, 'The full payer number is not in the order note.' );
 transfer_check( strpos( implode( ' ', $order->notes ), '6001234' ) !== false, 'The note names the merchant number to check.' );
 transfer_check( strpos( implode( ' ', $order->notes ), '$6,000' ) !== false, 'The note shows the amount as plain text.' );
+transfer_check( $order->get_meta( WC_Gateway_MMGWC_Transfer::META_MERCHANT_NUMBER ) === '6001234', 'The merchant number paid to is saved on the order.' );
+transfer_check( ! isset( MMGWC_Atomic_Option::$store['mmgwc_transfer_order_lock_101'] ), 'The order lock is released.' );
 
 // The same transaction cannot pay a second order.
 $test_orders[102] = new WC_Order( 102 );
@@ -236,18 +284,74 @@ $result = $gateway->process_payment( 102 );
 transfer_check( $result['result'] === 'failure', 'A transaction ID already used is refused.' );
 transfer_check( $test_orders[102]->status === 'pending', 'The second order is not put on hold.' );
 
+// Other spellings of the same ID are the same payment.
+foreach ( array( 'MP-1234-5678', 'mp 1234 5678' ) as $spelling ) {
+	$test_notices = array();
+	$_POST = array( 'mmgwc_transfer_txn' => $spelling );
+	transfer_check( $gateway->process_payment( 102 )['result'] === 'failure', "Spelling $spelling of a used ID is refused." );
+}
+$test_orders[110] = new WC_Order( 110 );
+$_POST = array( 'mmgwc_transfer_txn' => '123456789' );
+transfer_check( $gateway->process_payment( 110 )['result'] === 'success', 'A digits-only ID is accepted.' );
+$test_orders[111] = new WC_Order( 111 );
+foreach ( array( '0123456789', '1234-56789', '00123456789' ) as $spelling ) {
+	$_POST = array( 'mmgwc_transfer_txn' => $spelling );
+	transfer_check( $gateway->process_payment( 111 )['result'] === 'failure', "Spelling $spelling of a used digits ID is refused." );
+}
+
+// A transaction that paid an order through MMG Checkout cannot pay a transfer order.
+$test_orders[120] = new WC_Order( 120 );
+$test_orders[120]->method = 'mmg_checkout';
+$test_orders[120]->status = 'processing';
+$test_orders[120]->meta['_mmg_processed_transaction_id'] = '987654321';
+$test_orders[121] = new WC_Order( 121 );
+$_POST = array( 'mmgwc_transfer_txn' => '987654321' );
+transfer_check( $gateway->process_payment( 121 )['result'] === 'failure', 'An ID settled by MMG Checkout is refused.' );
+$test_orders[120]->meta = array( '_mmg_transaction_id' => '987654321' );
+transfer_check( $gateway->process_payment( 121 )['result'] === 'failure', 'An ID saved as the MMG transaction ID is refused.' );
+$test_orders[120]->meta = array( '_mmg_review_transaction_id' => '987654321' );
+transfer_check( $gateway->process_payment( 121 )['result'] === 'failure', 'An ID waiting for review is refused.' );
+transfer_check( $test_orders[121]->status === 'pending', 'The refused order is not put on hold.' );
+
+// A second request for the same order waits for the first.
+$test_orders[130] = new WC_Order( 130 );
+MMGWC_Atomic_Option::$store['mmgwc_transfer_order_lock_130'] = 'held by another request';
+$_POST = array( 'mmgwc_transfer_txn' => 'LOCK123456' );
+transfer_check( $gateway->process_payment( 130 )['result'] === 'failure', 'A second request for the same order is refused.' );
+transfer_check( ! isset( MMGWC_Atomic_Option::$store[ 'mmgwc_transfer_claim_' . hash( 'sha256', 'LOCK123456' ) ] ), 'The refused request claims nothing.' );
+unset( MMGWC_Atomic_Option::$store['mmgwc_transfer_order_lock_130'] );
+
+// A form value sent as a list is refused without PHP messages.
+$_POST = array( 'mmgwc_transfer_txn' => array( 'MP12345678' ) );
+transfer_check( $gateway->validate_fields() === false, 'A list instead of text fails validation.' );
+
 // Cancelling the first order frees the ID.
 $test_orders[101]->status = 'cancelled';
 WC_Gateway_MMGWC_Transfer::release_claim( 101 );
+$_POST = array( 'mmgwc_transfer_txn' => 'MP12345678' );
 $result = $gateway->process_payment( 102 );
 transfer_check( $result['result'] === 'success', 'A cancelled order frees its transaction ID.' );
+
+// Reopening the cancelled first order warns staff, because order 102 now holds the ID.
+WC_Gateway_MMGWC_Transfer::reclaim_on_reopen( 101, 'cancelled', 'processing' );
+$last_note = (string) end( $test_orders[101]->notes );
+transfer_check( strpos( $last_note, 'also used on order #102' ) !== false, 'Reopening a cancelled order whose ID was reused adds a warning.' );
+// Reopening an order whose ID is free takes the claim back.
+$test_orders[102]->status = 'cancelled';
+WC_Gateway_MMGWC_Transfer::release_claim( 102 );
+$test_orders[102]->status = 'on-hold';
+$notes_before = count( $test_orders[102]->notes );
+WC_Gateway_MMGWC_Transfer::reclaim_on_reopen( 102, 'cancelled', 'on-hold' );
+transfer_check( count( $test_orders[102]->notes ) === $notes_before, 'No warning when the ID is free.' );
+transfer_check( ( MMGWC_Atomic_Option::$store[ 'mmgwc_transfer_claim_' . hash( 'sha256', 'MP12345678' ) ] ?? '' ) === '102', 'The reopened order holds its ID again.' );
+$store_before = MMGWC_Atomic_Option::$store;
 
 // Another payment method's order is never touched.
 $test_orders[103] = new WC_Order( 103 );
 $test_orders[103]->method = 'bacs';
 $test_orders[103]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = 'MP12345678';
 WC_Gateway_MMGWC_Transfer::release_claim( 103 );
-transfer_check( count( MMGWC_Atomic_Option::$store ) === 1, 'Other payment methods do not release claims.' );
+transfer_check( MMGWC_Atomic_Option::$store === $store_before, 'Other payment methods do not release claims.' );
 
 // Wrong currency on the order.
 $test_orders[104] = new WC_Order( 104 );
@@ -262,11 +366,20 @@ $test_admin = false;
 $kept = WC_Gateway_MMGWC_Transfer::keep_account_fields( $new, $old );
 transfer_check( $kept['merchant_number'] === '6001234' && $kept['merchant_name'] === 'Test Shop', 'A shop manager cannot change the merchant number or name.' );
 transfer_check( $kept['title'] === 'MMG', 'A shop manager can still change the title.' );
+$kept = WC_Gateway_MMGWC_Transfer::keep_account_fields( $new + array( 'description' => 'Send to 6660000 instead' ), $old + array( 'description' => 'Our text' ) );
+transfer_check( $kept['description'] === 'Our text', 'A shop manager cannot change the description customers read.' );
 $kept = WC_Gateway_MMGWC_Transfer::keep_account_fields( $new, array() );
 transfer_check( ! isset( $kept['merchant_number'] ), 'A shop manager cannot set a first merchant number.' );
 $test_admin = true;
 $kept = WC_Gateway_MMGWC_Transfer::keep_account_fields( $new, $old );
 transfer_check( $kept['merchant_number'] === '6660000', 'An administrator can change the merchant number.' );
+
+// The admin box shows the number paid to at the time of the order, not today's setting.
+$test_options['woocommerce_mmg_transfer_settings']['merchant_number'] = '6005555';
+ob_start();
+WC_Gateway_MMGWC_Transfer::admin_details( $test_orders[110] );
+$box = (string) ob_get_clean();
+transfer_check( strpos( $box, '6001234' ) !== false && strpos( $box, '6005555' ) === false, 'The admin box shows the merchant number saved on the order.' );
 
 if ( $failures ) {
 	exit( 1 );
