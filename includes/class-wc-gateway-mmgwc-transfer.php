@@ -15,6 +15,7 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 	public const META_PAYER_HINT = '_mmg_transfer_payer_hint';
 	public const META_MERCHANT_NUMBER = '_mmg_transfer_merchant_number';
 	public const META_REFUSED_ORDERS = '_mmg_transfer_refused_orders';
+	public const META_PAYMENT_REFUSED_FOR = '_mmg_transfer_payment_refused_for';
 	private const ORDER_LOCK_PREFIX = 'mmgwc_transfer_order_lock_';
 
 	public function __construct() {
@@ -457,7 +458,9 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 	/**
 	 * Another system (the REST API's set_paid, a point-of-sale or fulfilment plugin) may call payment_complete() on a
 	 * transfer order. While another order holds its transaction ID, WooCommerce records no payment for it: no paid
-	 * date, no "Payment via" note, no woocommerce_payment_complete action (stock, access, fulfilment).
+	 * date, no "Payment via" note, no woocommerce_payment_complete action (stock, access, fulfilment). When the ID
+	 * belonged to a paid order that was deleted, the first call takes the ID with a warning and records nothing; a
+	 * second call goes through. Staff get one note for each order that blocks it, however often the call is retried.
 	 *
 	 * @param array         $statuses Statuses payment_complete() accepts.
 	 * @param WC_Order|null $order    The order.
@@ -468,12 +471,24 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 			return $statuses;
 		}
 		$txn = (string) $order->get_meta( self::META_TXN_ID );
+		$id = (int) $order->get_id();
 		$owner = $txn !== '' ? MMGWC_Transaction_Claim::owner( $txn ) : 0;
-		if ( $owner > 0 && $owner !== (int) $order->get_id() && wc_get_order( $owner ) ) {
-			$order->add_order_note( sprintf( 'Payment not recorded: MMG transaction ID %1$s is used on order #%2$d. One MMG payment pays one order.', $txn, $owner ) );
-			return array();
+		if ( $owner <= 0 || $owner === $id ) {
+			return $statuses;
 		}
-		return $statuses;
+		$replaced = 0;
+		if ( ! wc_get_order( $owner ) && MMGWC_Transaction_Claim::reserve( $txn, $id, $replaced ) && $replaced === 0 ) {
+			return $statuses;
+		}
+		$note = $replaced > 0
+			? 'Payment not recorded. ' . self::deleted_warning( $txn, $replaced )
+			: sprintf( 'Payment not recorded: MMG transaction ID %1$s is used on order #%2$d. One MMG payment pays one order.', $txn, $owner );
+		if ( (int) $order->get_meta( self::META_PAYMENT_REFUSED_FOR ) !== $owner ) {
+			$order->add_order_note( $note );
+			$order->update_meta_data( self::META_PAYMENT_REFUSED_FOR, (string) $owner );
+			$order->save_meta_data();
+		}
+		return array();
 	}
 
 	/**

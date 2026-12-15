@@ -72,6 +72,9 @@ class WC_Order {
 		$this->meta[ $key ] = $value;
 	}
 
+	public function save_meta_data() {
+	}
+
 	public function delete_meta_data( $key ) {
 		unset( $this->meta[ $key ] );
 	}
@@ -613,10 +616,20 @@ MMGWC_Transaction_Claim::reserve( '206206206', 207 );
 $valid = array( 'on-hold', 'pending', 'failed', 'cancelled' );
 transfer_check( WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[206] ) === array(), 'payment_complete() is refused while another order holds the ID.' );
 transfer_check( strpos( (string) end( $test_orders[206]->notes ), 'Payment not recorded' ) === 0, 'Staff are told why.' );
+$notes_before = count( $test_orders[206]->notes );
+WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[206] );
+transfer_check( count( $test_orders[206]->notes ) === $notes_before, 'A retried call adds no more notes.' );
 transfer_check( WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[207] ) === $valid, 'Other payment methods are not affected.' );
 MMGWC_Transaction_Claim::release( '206206206', 207 );
 MMGWC_Transaction_Claim::reserve( '206206206', 206 );
 transfer_check( WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[206] ) === $valid, 'The order holding its own ID can be paid.' );
+// A deleted paid order's ID: the first payment_complete() takes it with a warning and records nothing, the next goes through.
+$test_orders[210] = new WC_Order( 210 );
+$test_orders[210]->status = 'on-hold';
+$test_orders[210]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '210210210';
+MMGWC_Atomic_Option::$store[ MMGWC_Transaction_Claim::key( '210210210' ) ] = '211';
+transfer_check( WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[210] ) === array() && strpos( (string) end( $test_orders[210]->notes ), 'order #211, which was paid and has since been deleted' ) !== false, 'payment_complete() for a deleted paid order\'s ID is refused once with a warning.' );
+transfer_check( claim_owner( '210210210' ) === '210' && WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[210] ) === $valid, 'The next call goes through.' );
 transfer_check( in_array( array( 'WC_Gateway_MMGWC_Transfer', 'payment_complete_statuses' ), $test_actions['woocommerce_valid_order_statuses_for_payment_complete'] ?? array(), true ), 'The filter is registered.' );
 
 // A takeover leaves an order that is not marked paid where it is, and only adds a note.
