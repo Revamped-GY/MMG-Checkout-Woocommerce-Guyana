@@ -580,9 +580,10 @@ final class MMGWC_Payment_Verifier {
 		if ( ! MMGWC_Atomic_Option::reserve( $key, (string) $order_id ) ) {
 			return false;
 		}
-		// A live payment also takes the claim every payment method shares, so a receipt already entered for an MMG
-		// transfer order cannot pay this order too. Sandbox payments are test money and never block live ones.
-		return $mode !== 'live' || ! class_exists( 'MMGWC_Transaction_Claim' ) || MMGWC_Transaction_Claim::reserve( $transaction_id, $order_id );
+		// A live payment also takes the claim every payment method shares, so one payment never pays two orders. MMG
+		// confirmed this payment, so it takes the claim from an MMG transfer order that typed the same ID. Sandbox
+		// payments are test money and never touch live claims.
+		return $mode !== 'live' || MMGWC_Transaction_Claim::reserve( $transaction_id, $order_id ) || MMGWC_Transaction_Claim::take_from_transfer_order( $transaction_id, $order_id );
 	}
 
 	private static function transaction_scope( string $mode, array $config ): string {

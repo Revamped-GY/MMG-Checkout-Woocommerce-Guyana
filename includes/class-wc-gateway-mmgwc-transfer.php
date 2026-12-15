@@ -44,7 +44,7 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		add_action( 'woocommerce_admin_order_data_after_billing_address', array( __CLASS__, 'admin_details' ) );
 		add_action( 'woocommerce_order_status_cancelled', array( __CLASS__, 'release_claim' ) );
 		add_action( 'woocommerce_order_status_failed', array( __CLASS__, 'release_claim' ) );
-		add_action( 'woocommerce_order_status_changed', array( __CLASS__, 'reclaim_on_reopen' ), 10, 3 );
+		add_action( 'woocommerce_before_order_object_save', array( __CLASS__, 'reclaim_before_save' ) );
 	}
 
 	public function init_form_fields() {
@@ -313,8 +313,8 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 	}
 
 	private function place_on_hold( WC_Order $order, string $txn, string $payer ): array {
-		$shown_to = self::posted( 'mmgwc_transfer_to' );
-		if ( $shown_to !== '' && $shown_to !== self::merchant_number() ) {
+		$shown_to = preg_replace( '/\D+/', '', self::posted( 'mmgwc_transfer_to' ) );
+		if ( $shown_to !== '' && $shown_to !== preg_replace( '/\D+/', '', self::merchant_number() ) ) {
 			wc_add_notice( 'Our MMG merchant number changed while you were paying. If you already sent the money, contact us with the transaction ID. Otherwise check the new number and try again.', 'error' );
 			return array( 'result' => 'failure' );
 		}
@@ -382,19 +382,24 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 
 	/**
 	 * An order that moves into on-hold, Processing or Completed from cancelled, failed or pending takes its transaction
-	 * ID back. When another order holds the ID, the order is put on hold and both orders get a note, so staff check
-	 * the payment before they ship either.
+	 * ID back. When another order holds the ID, the order is saved on hold instead and both orders get a note, so
+	 * staff check the payment before they ship either. This runs before the order is saved, so WooCommerce sends
+	 * the customer the on-hold email, not a "processing" one, and no later save of another copy undoes it.
 	 *
-	 * @param int    $order_id Order ID.
-	 * @param string $from     Old status.
-	 * @param string $to       New status.
+	 * @param WC_Order $order Order about to be saved.
 	 */
-	public static function reclaim_on_reopen( $order_id, $from, $to ): void {
-		if ( ! in_array( $from, array( 'cancelled', 'failed', 'pending' ), true ) || ! in_array( $to, array( 'on-hold', 'processing', 'completed' ), true ) ) {
+	public static function reclaim_before_save( $order ): void {
+		if ( ! $order instanceof WC_Order || ! $order->get_id() || $order->get_payment_method() !== self::ID ) {
 			return;
 		}
-		$order = wc_get_order( $order_id );
-		if ( ! $order instanceof WC_Order || $order->get_payment_method() !== self::ID ) {
+		$changes = $order->get_changes();
+		if ( ! isset( $changes['status'] ) ) {
+			return;
+		}
+		$saved = $order->get_data();
+		$from = (string) ( $saved['status'] ?? '' );
+		$to = (string) $changes['status'];
+		if ( ! in_array( $from, array( 'cancelled', 'failed', 'pending' ), true ) || ! in_array( $to, array( 'on-hold', 'processing', 'completed' ), true ) ) {
 			return;
 		}
 		$txn = (string) $order->get_meta( self::META_TXN_ID );
@@ -417,7 +422,13 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		if ( $to === 'on-hold' ) {
 			$order->add_order_note( 'Warning: ' . $warning );
 		} else {
-			$order->update_status( 'on-hold', 'Put back on hold. ' . $warning );
+			$order->set_status( 'on-hold', 'Kept on hold. ' . $warning );
+			if ( empty( $saved['date_paid'] ) ) {
+				$order->set_date_paid( null );
+			}
+			if ( empty( $saved['date_completed'] ) ) {
+				$order->set_date_completed( null );
+			}
 		}
 		$other_order = $other > 0 ? wc_get_order( $other ) : false;
 		if ( $other_order instanceof WC_Order ) {

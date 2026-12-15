@@ -80,22 +80,60 @@ class WC_Order {
 		$this->notes[] = $note;
 	}
 
-	// Fires the plugin's status hooks, as WooCommerce does when the order is saved.
-	public function update_status( $status, $note = '' ) {
-		$from = $this->status;
-		$this->status = $status;
-		$this->notes[] = $note;
-		if ( $from === $status || ! class_exists( 'WC_Gateway_MMGWC_Transfer' ) ) {
-			return;
+	// Like WooCommerce: a status change is held in the object's changes until save(), save() runs the
+	// before-save hook on this same object, then the status hooks (here release_claim) after it is written.
+	public $date_paid = null;
+	public $date_completed = null;
+	private $saved_status = null;
+
+	public function set_status( $status, $note = '' ) {
+		if ( $this->saved_status === null ) {
+			$this->saved_status = $this->status;
 		}
-		if ( in_array( $status, array( 'cancelled', 'failed' ), true ) ) {
+		$this->status = $status;
+		if ( $note !== '' ) {
+			$this->notes[] = $note;
+		}
+		if ( in_array( $status, array( 'processing', 'completed' ), true ) && $this->date_paid === null ) {
+			$this->date_paid = 'now';
+		}
+	}
+
+	public function get_changes() {
+		return $this->saved_status !== null && $this->saved_status !== $this->status ? array( 'status' => $this->status ) : array();
+	}
+
+	public function get_data() {
+		return array( 'status' => $this->saved_status ?? $this->status, 'date_paid' => null, 'date_completed' => null );
+	}
+
+	public function set_date_paid( $date ) {
+		$this->date_paid = $date;
+	}
+
+	public function set_date_completed( $date ) {
+		$this->date_completed = $date;
+	}
+
+	public function save() {
+		if ( class_exists( 'WC_Gateway_MMGWC_Transfer' ) ) {
+			WC_Gateway_MMGWC_Transfer::reclaim_before_save( $this );
+		}
+		$from = $this->saved_status;
+		$this->saved_status = null;
+		if ( $from !== null && $from !== $this->status && in_array( $this->status, array( 'cancelled', 'failed' ), true ) && class_exists( 'WC_Gateway_MMGWC_Transfer' ) ) {
 			WC_Gateway_MMGWC_Transfer::release_claim( $this->id );
 		}
-		WC_Gateway_MMGWC_Transfer::reclaim_on_reopen( $this->id, $from, $status );
+	}
+
+	public function update_status( $status, $note = '' ) {
+		$this->set_status( $status );
+		$this->notes[] = $note;
+		$this->save();
 	}
 
 	public function has_status( $status ) {
-		return $this->status === $status;
+		return in_array( $this->status, (array) $status, true );
 	}
 
 	public function get_payment_method() {
@@ -130,6 +168,14 @@ final class MMGWC_Atomic_Option {
 
 	public static function reserved_value( string $key ): ?string {
 		return self::$store[ $key ] ?? null;
+	}
+
+	public static function replace_reserved_value( string $key, string $old_value, string $new_value ): bool {
+		if ( ( self::$store[ $key ] ?? null ) !== $old_value ) {
+			return false;
+		}
+		self::$store[ $key ] = $new_value;
+		return true;
 	}
 
 	public static function acquire_lock( string $key, int $ttl_seconds ): string {
@@ -368,6 +414,19 @@ transfer_check( $test_orders[141]->get_meta( WC_Gateway_MMGWC_Transfer::META_TXN
 transfer_check( pay( $gateway, 150, '150150150', array( 'mmgwc_transfer_to' => '6000000' ) ) === 'failure', 'A changed merchant number stops the order.' );
 transfer_check( strpos( implode( ' ', $test_notices ), 'changed while you were paying' ) !== false, 'The customer is told the number changed.' );
 
+// The merchant number is compared by its digits.
+transfer_check( pay( $gateway, 151, '151151151', array( 'mmgwc_transfer_to' => '600-1234' ) ) === 'success', 'The same merchant number written with a hyphen is accepted.' );
+
+// A payment MMG confirmed takes the claim from a transfer order that typed the same ID.
+$test_orders[152] = new WC_Order( 152 );
+$test_orders[152]->status = 'processing';
+$test_orders[152]->method = 'mmg_checkout';
+transfer_check( MMGWC_Transaction_Claim::take_from_transfer_order( '0151151151', 152 ) === true, 'A confirmed payment takes the claim from a transfer order.' );
+transfer_check( claim_owner( '151151151' ) === '152', 'The confirmed order now holds the claim.' );
+transfer_check( strpos( (string) end( $test_orders[151]->notes ), 'paid order #152' ) !== false, 'The transfer order gets a note naming the confirmed order.' );
+transfer_check( $test_orders[151]->status === 'on-hold', 'The transfer order stays on hold.' );
+transfer_check( MMGWC_Transaction_Claim::take_from_transfer_order( '151151151', 153 ) === false, 'A claim held by a confirmed order is never taken.' );
+
 // Wrong currency on the order.
 $test_orders[160] = new WC_Order( 160 );
 $test_orders[160]->currency = 'USD';
@@ -385,6 +444,7 @@ transfer_check( $test_orders[101]->status === 'on-hold', 'A reopened order whose
 transfer_check( strpos( (string) end( $test_orders[101]->notes ), 'also used on order #102' ) !== false, 'The reopened order says which order holds the ID.' );
 transfer_check( strpos( (string) end( $test_orders[102]->notes ), 'also entered on order #101' ) !== false, 'The other order gets a warning too.' );
 transfer_check( claim_owner( '12345678' ) === '102', 'The claim stays with the order that holds it.' );
+transfer_check( $test_orders[101]->date_paid === null, 'The order kept on hold is not marked paid.' );
 
 // Reopening when the ID is free takes the claim back, from failed and by way of pending.
 $test_orders[101]->update_status( 'cancelled' );
