@@ -16,6 +16,12 @@
 	align-items: center;
 }
 
+/* WooCommerce prints the icon after the name; keep the logo first, as before. */
+.wc_payment_method.payment_method_mmg_checkout label .mmgwc-gateway-icon,
+.woocommerce-checkout-payment .payment_method_mmg_checkout label .mmgwc-gateway-icon {
+	order: -1;
+}
+
 .mmgwc-gateway-icon {
 	width: 20px;
 	height: 20px;

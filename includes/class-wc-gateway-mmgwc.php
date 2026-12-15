@@ -35,8 +35,9 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 		$this->description = $this->get_option( 'description' );
 		$this->enabled = $this->get_option( 'enabled' );
 
-		// Frontend presentation.
-		add_filter( 'woocommerce_gateway_title', array( __CLASS__, 'filter_gateway_title' ), 10, 2 );
+		// Frontend presentation. The title stays plain text: WooCommerce saves it on the order, and booking plugins
+		// such as Amelia refuse a payment name longer than 255 characters. The logo is the gateway icon instead.
+		$this->icon = self::get_gateway_icon_url();
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'enqueue_frontend_assets' ) );
 
 		add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'process_admin_options' ) );
@@ -127,32 +128,28 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 	}
 
 	/**
-	 * Inject MMG icon neatly next to the gateway label (Classic checkout and pay-for-order screens).
+	 * MMG logo beside the gateway name on the classic checkout and pay-for-order screens.
 	 */
-	public static function filter_gateway_title( $title, $gateway_id ) {
-		if ( (string) $gateway_id !== 'mmg_checkout' ) {
+	public function get_icon() {
+		$icon = $this->icon ? '<img class="mmgwc-gateway-icon" src="' . esc_url( WC_HTTPS::force_https_url( $this->icon ) ) . '" alt="" width="20" height="20">' : '';
+		return apply_filters( 'woocommerce_gateway_icon', $icon, $this->id );
+	}
+
+	/**
+	 * Orders placed with 2.19.1 or earlier saved the gateway name with the logo's HTML. Read it as plain text, so
+	 * order screens, emails and booking plugins get "MMG Checkout" and not markup.
+	 *
+	 * @param string   $title Payment method title.
+	 * @param WC_Order $order Order.
+	 */
+	public static function filter_order_payment_method_title( $title, $order ) {
+		if ( ! is_string( $title ) || strpos( $title, '<' ) === false || ! is_object( $order ) || ! method_exists( $order, 'get_payment_method' ) ) {
 			return $title;
 		}
-		if ( is_admin() ) {
+		if ( ! in_array( (string) $order->get_payment_method( 'edit' ), array( 'mmg_checkout', 'mmg_initiated' ), true ) ) {
 			return $title;
 		}
-		if ( ! function_exists( 'is_checkout' ) ) {
-			return $title;
-		}
-		if ( ! is_checkout() && ! is_checkout_pay_page() ) {
-			return $title;
-		}
-		// Avoid double wrapping.
-		if ( is_string( $title ) && strpos( $title, 'mmgwc-gateway-label' ) !== false ) {
-			return $title;
-		}
-		$icon_url = self::get_gateway_icon_url();
-		if ( empty( $icon_url ) ) {
-			return $title;
-		}
-		$img = '<img class="mmgwc-gateway-icon" src="' . esc_url( $icon_url ) . '" alt="" loading="lazy" decoding="async" />';
-		$out = '<span class="mmgwc-gateway-label">' . $img . '<span class="mmgwc-gateway-text">' . wp_kses_post( $title ) . '</span></span>';
-		return $out;
+		return trim( preg_replace( '/\s+/', ' ', wp_strip_all_tags( $title ) ) );
 	}
 
 	/**

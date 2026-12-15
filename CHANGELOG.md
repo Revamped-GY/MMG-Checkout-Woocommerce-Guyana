@@ -2,6 +2,13 @@
 
 All notable changes to MMG Checkout for WooCommerce are recorded here. The format follows Keep a Changelog and the project follows Semantic Versioning.
 
+## [2.19.2] - 2026-12-15
+
+### Fixed
+
+- Bookings paid with MMG Checkout no longer fail. The payment method name saved on the order included the logo's HTML, and booking plugins such as Amelia refused it as longer than 255 characters, so the MMG payment page never opened. The name is now plain text and the logo is shown as the payment method's icon.
+- Orders placed with 2.19.1 or earlier show "MMG Checkout" instead of HTML in order screens, emails and booking plugins.
+
 ## [2.19.1] - 2026-12-09
 
 ### Security
