@@ -3,7 +3,7 @@
  * Plugin Name: MMG Checkout for WooCommerce
  * Plugin URI: https://revamped.gy/mmg-woocommerce-plugin-guyana
  * Description: Accept MMG (Mobile Money Guyana) payments in WooCommerce on the classic and block checkout, with payment links, QR payments, renewal reminders and reports.
- * Version: 2.19.2
+ * Version: 2.20.0
  * Author: Revamped GY
  * Author URI: https://revamped.gy
  * Text Domain: mmg-checkout-woocommerce
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MMGWC_VERSION', '2.19.2' );
+define( 'MMGWC_VERSION', '2.20.0' );
 define( 'MMGWC_PLUGIN_FILE', __FILE__ );
 define( 'MMGWC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MMGWC_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -233,6 +233,7 @@ add_action( 'plugins_loaded', function() {
 	require_once MMGWC_PLUGIN_DIR . 'includes/class-mmgwc-payment-verifier.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/class-wc-gateway-mmgwc.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/class-wc-gateway-mmgwc-initiated.php';
+	require_once MMGWC_PLUGIN_DIR . 'includes/class-wc-gateway-mmgwc-transfer.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/admin/class-mmgwc-admin.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/admin/class-mmgwc-admin-ui.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/admin/class-mmgwc-diagnostics.php';
@@ -255,12 +256,14 @@ add_action( 'plugins_loaded', function() {
 	add_filter( 'woocommerce_payment_gateways', function( $gateways ) {
 		$gateways[] = 'WC_Gateway_MMGWC';
 		$gateways[] = 'WC_Gateway_MMGWC_Initiated';
+		$gateways[] = 'WC_Gateway_MMGWC_Transfer';
 		return $gateways;
 	} );
 	add_action( 'wp', array( 'MMGWC_Payment_Context', 'block_closed_pay_page' ), 5 );
 	add_filter( 'woocommerce_order_get_payment_method_title', array( 'WC_Gateway_MMGWC', 'filter_order_payment_method_title' ), 10, 2 );
 	WC_Gateway_MMGWC::init_background_callbacks();
 	MMGWC_Initiated_Payments::init();
+	WC_Gateway_MMGWC_Transfer::init();
 	// WooCommerce Blocks integration is bootstrapped earlier for Blocks compatibility.
 	MMGWC_Admin_UI::init();
 	MMGWC_Admin::init();

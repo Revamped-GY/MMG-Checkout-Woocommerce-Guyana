@@ -1,0 +1,359 @@
+<?php
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Payment by MMG transfer: the customer, or someone paying for them, sends the order total to the store's MMG
+ * merchant number in the MMG app and enters the transaction ID at checkout. The order waits on hold until staff
+ * find the payment in the MMG merchant portal. Nothing is sent to MMG.
+ */
+final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
+	public const ID = 'mmg_transfer';
+	public const META_TXN_ID = '_mmg_transfer_transaction_id';
+	public const META_PAYER_HINT = '_mmg_transfer_payer_hint';
+	private const CLAIM_PREFIX = 'mmgwc_transfer_claim_';
+
+	public function __construct() {
+		$this->id = self::ID;
+		$this->method_title = 'MMG Transfer with Transaction ID';
+		$this->method_description = 'The customer, or someone paying for them, sends the order total to your MMG merchant number in the MMG app and enters the MMG transaction ID at checkout. The order waits on hold until you find the payment in the MMG merchant portal. Classic checkout only.';
+		$this->has_fields = true;
+		$this->supports = array( 'products' );
+
+		$this->init_form_fields();
+		$this->init_settings();
+
+		$this->title = (string) $this->get_option( 'title' );
+		$this->description = (string) $this->get_option( 'description' );
+		$this->enabled = (string) $this->get_option( 'enabled' );
+		$this->icon = class_exists( 'WC_Gateway_MMGWC' ) ? WC_Gateway_MMGWC::get_gateway_icon_url() : '';
+
+		add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'process_admin_options' ) );
+	}
+
+	/**
+	 * Hooks that must work without the gateway object (emails, order screens, status changes).
+	 */
+	public static function init(): void {
+		add_filter( 'pre_update_option_woocommerce_' . self::ID . '_settings', array( __CLASS__, 'keep_account_fields' ), 10, 2 );
+		add_action( 'woocommerce_thankyou_' . self::ID, array( __CLASS__, 'thank_you' ) );
+		add_action( 'woocommerce_email_before_order_table', array( __CLASS__, 'email_details' ), 10, 3 );
+		add_action( 'woocommerce_admin_order_data_after_billing_address', array( __CLASS__, 'admin_details' ) );
+		add_action( 'woocommerce_order_status_cancelled', array( __CLASS__, 'release_claim' ) );
+		add_action( 'woocommerce_order_status_failed', array( __CLASS__, 'release_claim' ) );
+	}
+
+	public function init_form_fields() {
+		$this->form_fields = array(
+			'enabled' => array(
+				'title' => 'Enable',
+				'type' => 'checkbox',
+				'label' => 'Offer payment by MMG transfer with a transaction ID',
+				'default' => 'no',
+			),
+			'title' => array(
+				'title' => 'Title',
+				'type' => 'text',
+				'default' => 'Pay by MMG transfer',
+				'desc_tip' => true,
+				'description' => 'Name of the payment method at checkout.',
+			),
+			'description' => array(
+				'title' => 'Description',
+				'type' => 'textarea',
+				'default' => 'Send the total to our MMG merchant number in the MMG app, then enter the transaction ID from the MMG receipt. Someone else can pay for you from their own MMG account.',
+			),
+			'merchant_number' => array(
+				'title' => 'MMG merchant number',
+				'type' => 'text',
+				'default' => '',
+				'description' => 'The number customers send the payment to in the MMG app. The payment method is hidden until this is set. Only administrators can change it.',
+			),
+			'merchant_name' => array(
+				'title' => 'Name shown in MMG',
+				'type' => 'text',
+				'default' => '',
+				'description' => 'The business name customers see in the MMG app when they send the payment, so they can check they are paying you.',
+			),
+		);
+	}
+
+	public function get_icon() {
+		$icon = $this->icon ? '<img class="mmgwc-gateway-icon" src="' . esc_url( WC_HTTPS::force_https_url( $this->icon ) ) . '" alt="" width="20" height="20">' : '';
+		return apply_filters( 'woocommerce_gateway_icon', $icon, $this->id );
+	}
+
+	public function is_available() {
+		if ( ! parent::is_available() || self::merchant_number() === '' ) {
+			return false;
+		}
+		$currency = class_exists( 'MMGWC_Payment_Context' ) ? MMGWC_Payment_Context::current_checkout_currency() : '';
+		return $currency === 'GYD';
+	}
+
+	public static function merchant_number(): string {
+		$settings = get_option( 'woocommerce_' . self::ID . '_settings', array() );
+		return is_array( $settings ) ? trim( (string) ( $settings['merchant_number'] ?? '' ) ) : '';
+	}
+
+	private static function merchant_name(): string {
+		$settings = get_option( 'woocommerce_' . self::ID . '_settings', array() );
+		return is_array( $settings ) ? trim( (string) ( $settings['merchant_name'] ?? '' ) ) : '';
+	}
+
+	/**
+	 * Total to pay: the order's on the pay-for-order page, the cart's at checkout.
+	 */
+	private static function amount_due_html(): string {
+		if ( function_exists( 'is_checkout_pay_page' ) && is_checkout_pay_page() ) {
+			$order = wc_get_order( absint( get_query_var( 'order-pay' ) ) );
+			if ( $order instanceof WC_Order ) {
+				return (string) $order->get_formatted_order_total();
+			}
+		}
+		return function_exists( 'WC' ) && WC()->cart ? (string) WC()->cart->get_total() : '';
+	}
+
+	public function payment_fields() {
+		if ( trim( $this->description ) !== '' ) {
+			echo '<p class="mmgwc-transfer-description">' . wp_kses_post( $this->description ) . '</p>';
+		}
+		$name = self::merchant_name();
+		echo '<p class="mmgwc-transfer-step"><strong>Step 1.</strong> In the MMG app, send <strong>' . wp_kses_post( self::amount_due_html() ) . '</strong> to merchant number <strong class="mmgwc-transfer-number">' . esc_html( self::merchant_number() ) . '</strong>' . ( $name !== '' ? ' (' . esc_html( $name ) . ')' : '' ) . '.</p>';
+		echo '<p class="mmgwc-transfer-step"><strong>Step 2.</strong> Enter the transaction ID from the MMG receipt below.</p>';
+		woocommerce_form_field(
+			'mmgwc_transfer_txn',
+			array(
+				'type' => 'text',
+				'label' => 'MMG transaction ID',
+				'required' => true,
+				'class' => array( 'form-row-wide', 'mmgwc-transfer-txn-field' ),
+				'input_class' => array( 'input-text' ),
+				'custom_attributes' => array(
+					'autocomplete' => 'off',
+					'autocapitalize' => 'characters',
+					'spellcheck' => 'false',
+					'maxlength' => '40',
+				),
+			),
+			isset( $_POST['mmgwc_transfer_txn'] ) ? wc_clean( wp_unslash( (string) $_POST['mmgwc_transfer_txn'] ) ) : '' // phpcs:ignore WordPress.Security.NonceVerification.Missing -- WooCommerce checks the checkout nonce.
+		);
+		woocommerce_form_field(
+			'mmgwc_transfer_payer',
+			array(
+				'type' => 'tel',
+				'label' => 'MMG number that paid',
+				'required' => false,
+				'class' => array( 'form-row-wide', 'mmgwc-transfer-payer-field' ),
+				'input_class' => array( 'input-text' ),
+				'custom_attributes' => array(
+					'inputmode' => 'numeric',
+					'autocomplete' => 'off',
+					'maxlength' => '18',
+				),
+				'description' => 'Helps us find the payment. Only the last four digits are kept.',
+			),
+			isset( $_POST['mmgwc_transfer_payer'] ) ? wc_clean( wp_unslash( (string) $_POST['mmgwc_transfer_payer'] ) ) : '' // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		);
+		echo '<p class="mmgwc-transfer-note">Your order is confirmed when we see the payment in MMG.</p>';
+	}
+
+	/**
+	 * Transaction IDs are kept as letters, digits and hyphens, in capitals, without spaces.
+	 */
+	public static function normalise_transaction_id( string $value ): string {
+		$value = strtoupper( preg_replace( '/\s+/', '', $value ) );
+		return preg_match( '/^[A-Z0-9][A-Z0-9\-]{4,38}[A-Z0-9]$/', $value ) ? $value : '';
+	}
+
+	public static function normalise_payer( string $value ): string {
+		$digits = preg_replace( '/\D+/', '', $value );
+		return strlen( $digits ) >= 7 && strlen( $digits ) <= 15 ? $digits : '';
+	}
+
+	public function validate_fields() {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- WooCommerce checks the checkout nonce.
+		$txn = isset( $_POST['mmgwc_transfer_txn'] ) ? wc_clean( wp_unslash( (string) $_POST['mmgwc_transfer_txn'] ) ) : '';
+		$payer = isset( $_POST['mmgwc_transfer_payer'] ) ? wc_clean( wp_unslash( (string) $_POST['mmgwc_transfer_payer'] ) ) : '';
+		// phpcs:enable
+		if ( self::normalise_transaction_id( $txn ) === '' ) {
+			wc_add_notice( 'Enter the MMG transaction ID from the MMG receipt. It has 6 to 40 letters and numbers.', 'error' );
+			return false;
+		}
+		if ( trim( $payer ) !== '' && self::normalise_payer( $payer ) === '' ) {
+			wc_add_notice( 'Enter the MMG number that paid as digits only, or leave it empty.', 'error' );
+			return false;
+		}
+		return true;
+	}
+
+	private static function claim_key( string $transaction_id ): string {
+		return self::CLAIM_PREFIX . hash( 'sha256', $transaction_id );
+	}
+
+	public function process_payment( $order_id ) {
+		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof WC_Order ) {
+			return array( 'result' => 'failure' );
+		}
+		if ( ! $order->needs_payment() ) {
+			return array(
+				'result' => 'success',
+				'redirect' => $this->get_return_url( $order ),
+			);
+		}
+		if ( class_exists( 'MMGWC_Payment_Context' ) ) {
+			$closed = MMGWC_Payment_Context::closed_link_message( $order );
+			if ( $closed !== '' ) {
+				wc_add_notice( $closed, 'error' );
+				return array( 'result' => 'failure' );
+			}
+		}
+		if ( strtoupper( (string) $order->get_currency() ) !== 'GYD' ) {
+			wc_add_notice( 'MMG transfer is available for orders in Guyana dollars only.', 'error' );
+			return array( 'result' => 'failure' );
+		}
+
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- WooCommerce checks the checkout nonce.
+		$txn = self::normalise_transaction_id( isset( $_POST['mmgwc_transfer_txn'] ) ? wc_clean( wp_unslash( (string) $_POST['mmgwc_transfer_txn'] ) ) : '' );
+		$payer = self::normalise_payer( isset( $_POST['mmgwc_transfer_payer'] ) ? wc_clean( wp_unslash( (string) $_POST['mmgwc_transfer_payer'] ) ) : '' );
+		// phpcs:enable
+		if ( $txn === '' ) {
+			wc_add_notice( 'Enter the MMG transaction ID from the MMG receipt.', 'error' );
+			return array( 'result' => 'failure' );
+		}
+		// One MMG transaction pays one order, so a receipt cannot be used twice.
+		if ( ! MMGWC_Atomic_Option::reserve( self::claim_key( $txn ), (string) $order->get_id() ) ) {
+			wc_add_notice( 'This MMG transaction ID is already used on another order. Check the receipt, or contact us if you think this is wrong.', 'error' );
+			return array( 'result' => 'failure' );
+		}
+
+		$previous = (string) $order->get_meta( self::META_TXN_ID );
+		if ( $previous !== '' && $previous !== $txn ) {
+			MMGWC_Atomic_Option::delete_if_owned( self::claim_key( $previous ), (string) $order->get_id() );
+		}
+		$order->update_meta_data( self::META_TXN_ID, $txn );
+		if ( $payer !== '' ) {
+			$order->update_meta_data( self::META_PAYER_HINT, '***' . substr( $payer, -4 ) );
+		} else {
+			$order->delete_meta_data( self::META_PAYER_HINT );
+		}
+		$order->update_status(
+			'on-hold',
+			sprintf(
+				'MMG transfer reported. Transaction ID %1$s%2$s. Before you mark this order Processing, check in the MMG merchant portal that this transaction paid %3$s to %4$s.',
+				$txn,
+				$payer !== '' ? ', paid from ***' . substr( $payer, -4 ) : '',
+				html_entity_decode( wp_strip_all_tags( wc_price( (float) $order->get_total(), array( 'currency' => $order->get_currency() ) ) ), ENT_QUOTES, 'UTF-8' ),
+				self::merchant_number()
+			)
+		);
+
+		if ( function_exists( 'WC' ) && WC()->cart ) {
+			WC()->cart->empty_cart();
+		}
+
+		return array(
+			'result' => 'success',
+			'redirect' => $this->get_return_url( $order ),
+		);
+	}
+
+	public function process_refund( $order_id, $amount = null, $reason = '' ) {
+		return new WP_Error( 'mmgwc_refunds_not_supported', 'Refunds must be processed in MMG.' );
+	}
+
+	/**
+	 * A cancelled or failed order frees its transaction ID, so the payment can be used for a new order.
+	 */
+	public static function release_claim( $order_id ): void {
+		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof WC_Order || $order->get_payment_method() !== self::ID ) {
+			return;
+		}
+		$txn = (string) $order->get_meta( self::META_TXN_ID );
+		if ( $txn !== '' ) {
+			MMGWC_Atomic_Option::delete_if_owned( self::claim_key( $txn ), (string) $order->get_id() );
+		}
+	}
+
+	/**
+	 * The merchant number decides who receives the money, so only administrators change it, on every route that
+	 * saves these settings (WooCommerce's Payments screen, its REST APIs, options.php).
+	 *
+	 * @param mixed $value     New settings.
+	 * @param mixed $old_value Saved settings.
+	 * @return mixed
+	 */
+	public static function keep_account_fields( $value, $old_value ) {
+		if ( ! is_array( $value ) || ! function_exists( 'is_user_logged_in' ) || ! is_user_logged_in() || current_user_can( 'manage_options' ) ) {
+			return $value;
+		}
+		$old_value = is_array( $old_value ) ? $old_value : array();
+		foreach ( array( 'merchant_number', 'merchant_name' ) as $key ) {
+			if ( array_key_exists( $key, $old_value ) ) {
+				$value[ $key ] = $old_value[ $key ];
+			} else {
+				unset( $value[ $key ] );
+			}
+		}
+		return $value;
+	}
+
+	public static function thank_you( $order_id ): void {
+		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof WC_Order || $order->get_payment_method() !== self::ID ) {
+			return;
+		}
+		$txn = (string) $order->get_meta( self::META_TXN_ID );
+		if ( $order->has_status( 'on-hold' ) ) {
+			echo '<p class="mmgwc-transfer-thanks">We have your MMG transaction ID <strong>' . esc_html( $txn ) . '</strong>. Your order is confirmed when we see the payment in MMG, and we email you then.</p>';
+		}
+	}
+
+	/**
+	 * @param WC_Order $order         Order.
+	 * @param bool     $sent_to_admin Whether the email goes to the store.
+	 * @param bool     $plain_text    Plain text email.
+	 */
+	public static function email_details( $order, $sent_to_admin = false, $plain_text = false ): void {
+		if ( ! $order instanceof WC_Order || $order->get_payment_method() !== self::ID ) {
+			return;
+		}
+		$txn = (string) $order->get_meta( self::META_TXN_ID );
+		if ( $txn === '' ) {
+			return;
+		}
+		if ( $sent_to_admin ) {
+			$text = 'MMG transfer, transaction ID ' . $txn . '. Check it in the MMG merchant portal before you mark the order Processing.';
+		} elseif ( $order->has_status( 'on-hold' ) ) {
+			$text = 'Payment by MMG transfer, transaction ID ' . $txn . '. Your order is confirmed when we see the payment in MMG.';
+		} else {
+			$text = 'Payment by MMG transfer, transaction ID ' . $txn . '.';
+		}
+		if ( $plain_text ) {
+			echo esc_html( $text ) . "\n\n";
+		} else {
+			echo '<p>' . esc_html( $text ) . '</p>';
+		}
+	}
+
+	public static function admin_details( $order ): void {
+		if ( ! $order instanceof WC_Order || $order->get_payment_method() !== self::ID ) {
+			return;
+		}
+		$txn = (string) $order->get_meta( self::META_TXN_ID );
+		$payer = (string) $order->get_meta( self::META_PAYER_HINT );
+		echo '<div class="mmgwc-transfer-admin" style="clear:both;padding:12px 0 0">';
+		echo '<h3>MMG transfer</h3>';
+		echo '<p style="margin:0">Transaction ID: <code>' . esc_html( $txn !== '' ? $txn : 'N/A' ) . '</code><br>';
+		echo 'Paid from: ' . esc_html( $payer !== '' ? $payer : 'not given' ) . '<br>';
+		echo 'Paid to: ' . esc_html( self::merchant_number() !== '' ? self::merchant_number() : 'N/A' ) . '</p>';
+		if ( $order->has_status( 'on-hold' ) ) {
+			echo '<p class="description" style="margin:8px 0 0">Find this transaction in the MMG merchant portal. When it paid the order total, change the status to Processing. If it did not, contact the customer before you cancel.</p>';
+		}
+		echo '</div>';
+	}
+}

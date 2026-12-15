@@ -2,6 +2,15 @@
 
 All notable changes to MMG Checkout for WooCommerce are recorded here. The format follows Keep a Changelog and the project follows Semantic Versioning.
 
+## [2.20.0] - 2026-12-15
+
+### Added
+
+- New payment method "MMG Transfer with Transaction ID" (off by default). The customer, or someone paying for them such as a patient booked by a relative, sends the order total to the store's MMG merchant number in the MMG app and enters the MMG transaction ID at checkout. The order waits on hold with the ID in its note, the order screen and the emails until staff find the payment in the MMG merchant portal. Nothing is sent to MMG.
+- One MMG transaction ID can pay one order. A cancelled or failed order frees its ID.
+- Only the last four digits of the paying MMG number are kept. Only administrators can change the merchant number and the name shown in MMG.
+- Shown only for orders in Guyana dollars, and only on the classic checkout and pay-for-order pages.
+
 ## [2.19.2] - 2026-12-15
 
 ### Fixed

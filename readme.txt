@@ -4,7 +4,7 @@ Tags: mmg, guyana, payment gateway, mobile money, woocommerce
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.19.2
+Stable tag: 2.20.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -19,6 +19,7 @@ MMG Checkout for WooCommerce lets stores in Guyana take MMG payments online. Cus
 * Works with the classic checkout and the WooCommerce block checkout
 * Shows customers a short guide to the MMG login page
 * Can send a payment request to the customer's MMG app, using MMG's optional Merchant Initiated API
+* Can accept an MMG transfer to your merchant number: the customer, or someone paying for them, enters the MMG transaction ID at checkout and the order waits on hold until you find the payment in the MMG merchant portal
 * Converts other currencies to Guyana dollars for stores that do not sell in GYD
 
 = For the store =
@@ -79,6 +80,10 @@ Yes. Turn on conversion under Settings → Currency. The order is charged in Guy
 Keys and passwords are encrypted in your WordPress database. You can also set them in wp-config.php. They are never written to the logs.
 
 == Changelog ==
+
+= 2.20.0 =
+
+* New payment method: MMG transfer with a transaction ID. The customer, or someone paying for them, sends the total to your MMG merchant number in the MMG app and enters the transaction ID at checkout. The order waits on hold until you find the payment in the MMG merchant portal. Classic checkout only.
 
 = 2.19.2 =
 
@@ -164,6 +169,9 @@ Keys and passwords are encrypted in your WordPress database. You can also set th
 Older versions are listed in the [full changelog](https://github.com/Revamped-GY/MMG-Checkout-Woocommerce-Guyana/blob/main/CHANGELOG.md).
 
 == Upgrade Notice ==
+
+= 2.20.0 =
+Adds an optional MMG transfer payment method. It is off until you turn it on and enter your MMG merchant number. Your settings are kept.
 
 = 2.19.2 =
 Fixes bookings paid with MMG Checkout in Amelia and other booking plugins. Your settings are kept.
