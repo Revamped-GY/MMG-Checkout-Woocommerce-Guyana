@@ -25,9 +25,11 @@ final class MMGWC_Transaction_Claim {
 
 	/**
 	 * Takes the claim for this order. A claim left by an order that no longer exists (deleted, or its bin emptied
-	 * before this version could release it) is taken over, because that order can no longer be paid or shipped.
+	 * before this version could release it) is taken over, because that order can no longer be paid or shipped;
+	 * $replaced then names that order, so the caller can ask staff to check the payment date.
 	 */
-	public static function reserve( string $transaction_id, int $order_id ): bool {
+	public static function reserve( string $transaction_id, int $order_id, ?int &$replaced = null ): bool {
+		$replaced = 0;
 		$key = self::key( $transaction_id );
 		if ( MMGWC_Atomic_Option::reserve( $key, (string) $order_id ) ) {
 			return true;
@@ -36,8 +38,9 @@ final class MMGWC_Transaction_Claim {
 		if ( $owner === null ) {
 			return MMGWC_Atomic_Option::reserve( $key, (string) $order_id );
 		}
-		if ( (int) $owner > 0 && function_exists( 'wc_get_order' ) && ! wc_get_order( (int) $owner ) ) {
-			return MMGWC_Atomic_Option::replace_reserved_value( $key, $owner, (string) $order_id );
+		if ( (int) $owner > 0 && function_exists( 'wc_get_order' ) && ! wc_get_order( (int) $owner ) && MMGWC_Atomic_Option::replace_reserved_value( $key, $owner, (string) $order_id ) ) {
+			$replaced = (int) $owner;
+			return true;
 		}
 		return false;
 	}
@@ -74,6 +77,9 @@ final class MMGWC_Transaction_Claim {
 				continue;
 			}
 			$note = sprintf( 'MMG confirmed that transaction %1$s paid order #%2$d, so it cannot pay this order. Contact the customer before you ship.', $transaction_id, $order_id );
+			// Staff may have saved this order as paid since it was read: decide on the stored order.
+			$fresh = class_exists( 'MMGWC_Payment_Context' ) && method_exists( 'MMGWC_Payment_Context', 'fresh_order' ) ? MMGWC_Payment_Context::fresh_order( (int) $owner ) : false;
+			$holder = $fresh instanceof WC_Order ? $fresh : $holder;
 			$paid = function_exists( 'wc_get_is_paid_statuses' ) ? (array) wc_get_is_paid_statuses() : array( 'processing', 'completed' );
 			if ( in_array( $holder->get_status(), $paid, true ) ) {
 				$holder->update_status( 'on-hold', $note );

@@ -94,7 +94,7 @@ class WC_Order {
 			$this->saved_dates = array( 'date_paid' => $this->date_paid, 'date_completed' => $this->date_completed );
 		}
 		$this->status = $status;
-		if ( $note !== '' ) {
+		if ( $note !== '' && $note !== false ) {
 			$this->notes[] = $note;
 		}
 		if ( in_array( $status, wc_get_is_paid_statuses(), true ) && $this->date_paid === null ) {
@@ -113,6 +113,10 @@ class WC_Order {
 	public function get_base_data() {
 		$dates = $this->saved_dates ?? array( 'date_paid' => $this->date_paid, 'date_completed' => $this->date_completed );
 		return array( 'status' => $this->saved_status ?? $this->status ) + $dates;
+	}
+
+	public function get_date_paid() {
+		return $this->date_paid;
 	}
 
 	public function set_date_paid( $date ) {
@@ -534,7 +538,7 @@ $test_orders[186] = new WC_Order( 186 );
 $test_orders[186]->method = 'mmg_checkout';
 MMGWC_Transaction_Claim::reserve( '185185185', 186 );
 $test_orders[185]->update_status( 'completed' );
-transfer_check( $test_orders[185]->status === 'on-hold' && $test_orders[185]->date_completed === 'completed-earlier' && $test_orders[185]->date_paid === 'paid-earlier', 'A reopened order kept on hold keeps its saved paid and completed dates.' );
+transfer_check( $test_orders[185]->status === 'cancelled' && $test_orders[185]->date_completed === 'completed-earlier' && $test_orders[185]->date_paid === 'paid-earlier', 'A cancelled order refused a paid status keeps its status and its saved paid and completed dates.' );
 
 // The claim moves on when a cancelled holder frees it between the read and the swap.
 $test_orders[187] = new WC_Order( 187 );
@@ -553,8 +557,7 @@ $test_orders[189]->status = 'on-hold';
 $test_orders[189]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '189189189';
 MMGWC_Transaction_Claim::reserve( '189189189', 189 );
 WC_Gateway_MMGWC_Transfer::init();
-transfer_check( in_array( array( 'WC_Gateway_MMGWC_Transfer', 'release_claim' ), $test_actions['woocommerce_before_delete_order'] ?? array(), true ), 'Release runs before an order is deleted.' );
-WC_Gateway_MMGWC_Transfer::release_claim( 189 );
+WC_Gateway_MMGWC_Transfer::release_claim_on_delete( 189 );
 transfer_check( claim_owner( '189189189' ) === '', 'A deleted transfer order frees its ID.' );
 MMGWC_Transaction_Claim::reserve( '189189189', 189 );
 WC_Gateway_MMGWC_Transfer::release_claim_for_post( 189, new WP_Post( 'page' ) );
@@ -562,6 +565,20 @@ transfer_check( claim_owner( '189189189' ) === '189', 'Deleting another kind of 
 transfer_check( in_array( array( 'WC_Gateway_MMGWC_Transfer', 'release_claim_for_post' ), $test_actions['before_delete_post'] ?? array(), true ), 'Release also runs when classic order storage deletes the order post.' );
 WC_Gateway_MMGWC_Transfer::release_claim_for_post( 189, new WP_Post( 'shop_order' ) );
 transfer_check( claim_owner( '189189189' ) === '', 'Emptying the bin with classic order storage frees the ID.' );
+
+// A paid order keeps its ID after it is deleted; the next order to use it gets a warning.
+$test_orders[190] = new WC_Order( 190 );
+$test_orders[190]->status = 'completed';
+$test_orders[190]->date_paid = 'earlier';
+$test_orders[190]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '190190190';
+MMGWC_Transaction_Claim::reserve( '190190190', 190 );
+WC_Gateway_MMGWC_Transfer::release_claim_for_post( 190, new WP_Post( 'shop_order' ) );
+WC_Gateway_MMGWC_Transfer::release_claim_on_delete( 190 );
+transfer_check( claim_owner( '190190190' ) === '190', 'Deleting a paid order keeps its claim.' );
+unset( $test_orders[190] );
+transfer_check( pay( $gateway, 201, '190190190' ) === 'success' && claim_owner( '190190190' ) === '201', 'A new order can use the ID of a deleted paid order.' );
+transfer_check( strpos( implode( ' ', $test_orders[201]->notes ), 'used on order #190, which was paid and has since been deleted' ) !== false, 'It gets a warning to check the payment date.' );
+transfer_check( in_array( array( 'WC_Gateway_MMGWC_Transfer', 'release_claim_on_delete' ), $test_actions['woocommerce_before_delete_order'] ?? array(), true ), 'HPOS deletion checks whether the order was paid.' );
 
 // A takeover leaves an order that is not marked paid where it is, and only adds a note.
 foreach ( array( 'cancelled', 'refunded', 'trash' ) as $i => $holder_status ) {
@@ -573,6 +590,15 @@ foreach ( array( 'cancelled', 'refunded', 'trash' ) as $i => $holder_status ) {
 	MMGWC_Transaction_Claim::reserve( $htx, $hid );
 	transfer_check( MMGWC_Transaction_Claim::take_from_transfer_order( $htx, 199 ) && $test_orders[ $hid ]->status === $holder_status && strpos( (string) end( $test_orders[ $hid ]->notes ), 'paid order #199' ) !== false, "A $holder_status transfer order keeps its status and gets a note when its ID is taken." );
 }
+
+// Staff saved the transfer order as Processing after a takeover read it: the takeover decides on the stored order.
+$test_orders[202] = new WC_Order( 202 );
+$test_orders[202]->status = 'processing';
+$test_orders[202]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '202202202';
+MMGWC_Transaction_Claim::reserve( '202202202', 202 );
+$test_stale[202] = clone $test_orders[202];
+$test_stale[202]->status = 'on-hold';
+transfer_check( MMGWC_Transaction_Claim::take_from_transfer_order( '202202202', 203 ) && $test_orders[202]->status === 'on-hold', 'A transfer order saved as Processing just before the takeover goes back on hold.' );
 
 // Staff changed a transfer order's payment method: it still frees its ID, and a confirmed payment can still take it.
 $test_orders[195] = new WC_Order( 195 );
@@ -625,7 +651,7 @@ transfer_check( strpos( implode( ' ', $test_orders[102]->notes ), 'also entered 
 
 // Reopening the cancelled order while order 102 holds the ID puts it back on hold and notes both orders.
 $test_orders[101]->update_status( 'processing' );
-transfer_check( $test_orders[101]->status === 'on-hold', 'A reopened order whose ID was reused goes back on hold.' );
+transfer_check( $test_orders[101]->status === 'cancelled' && strpos( (string) end( $test_orders[101]->notes ), 'Not marked paid.' ) === 0, 'A cancelled order whose ID was reused stays cancelled when staff mark it paid.' );
 transfer_check( strpos( (string) end( $test_orders[101]->notes ), 'also used on order #102' ) !== false, 'The reopened order says which order holds the ID.' );
 transfer_check( strpos( (string) end( $test_orders[102]->notes ), 'also entered on order #101' ) !== false, 'The other order gets a warning too.' );
 transfer_check( claim_owner( '12345678' ) === '102', 'The claim stays with the order that holds it.' );

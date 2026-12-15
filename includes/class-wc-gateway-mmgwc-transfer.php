@@ -46,7 +46,7 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		add_action( 'woocommerce_order_status_cancelled', array( __CLASS__, 'release_claim' ) );
 		add_action( 'woocommerce_order_status_failed', array( __CLASS__, 'release_claim' ) );
 		add_action( 'woocommerce_before_order_object_save', array( __CLASS__, 'reclaim_before_save' ) );
-		add_action( 'woocommerce_before_delete_order', array( __CLASS__, 'release_claim' ) );
+		add_action( 'woocommerce_before_delete_order', array( __CLASS__, 'release_claim_on_delete' ) );
 		// Classic order storage deletes orders (Empty Trash, Delete permanently, the 30-day bin clean-up) as posts.
 		add_action( 'before_delete_post', array( __CLASS__, 'release_claim_for_post' ), 10, 2 );
 		add_action( 'woocommerce_order_status_changed', array( __CLASS__, 'confirm_after_save' ), 10, 4 );
@@ -333,7 +333,8 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		$used_message = 'This MMG transaction ID is already used on another order. Check the receipt, or contact us if you think this is wrong.';
 		// One MMG payment pays one order, whichever MMG payment method recorded it.
 		$holder = self::order_using( $txn, (int) $order->get_id() );
-		if ( $holder === 0 && ! MMGWC_Transaction_Claim::reserve( $txn, (int) $order->get_id() ) ) {
+		$deleted = 0;
+		if ( $holder === 0 && ! MMGWC_Transaction_Claim::reserve( $txn, (int) $order->get_id(), $deleted ) ) {
 			$holder = MMGWC_Transaction_Claim::owner( $txn );
 			$holder = $holder > 0 ? $holder : -1;
 		}
@@ -358,6 +359,9 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		}
 		if ( $earlier > 0 ) {
 			$order->add_order_note( sprintf( 'This MMG transaction ID was also entered on order #%d, which was cancelled or failed. Check that the payment was not refunded in MMG.', $earlier ) );
+		}
+		if ( $deleted > 0 ) {
+			$order->add_order_note( sprintf( 'Warning: this MMG transaction ID was used on order #%d, which was paid and has since been deleted. Check the payment date in the MMG merchant portal before you ship.', $deleted ) );
 		}
 		$order->update_status(
 			'on-hold',
@@ -422,6 +426,19 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 	}
 
 	/**
+	 * Deleting an order that was never paid frees its ID. A paid order keeps the claim after it is deleted, so the
+	 * old receipt cannot pay a new order unnoticed: the next order to use the ID takes it with a warning note.
+	 *
+	 * @param int $order_id Order being deleted.
+	 */
+	public static function release_claim_on_delete( $order_id ): void {
+		$order = wc_get_order( $order_id );
+		if ( $order instanceof WC_Order && ! $order->get_date_paid() ) {
+			self::release_claim( $order_id );
+		}
+	}
+
+	/**
 	 * @param int          $post_id Post being deleted.
 	 * @param WP_Post|null $post    The post.
 	 */
@@ -429,7 +446,7 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		if ( $post instanceof WP_Post && $post->post_type !== 'shop_order' ) {
 			return;
 		}
-		self::release_claim( $post_id );
+		self::release_claim_on_delete( $post_id );
 	}
 
 	/**
@@ -456,15 +473,19 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 			return;
 		}
 		$owner = MMGWC_Transaction_Claim::owner( $txn );
+		if ( $owner === 0 && MMGWC_Transaction_Claim::reserve( $txn, $id ) ) {
+			return;
+		}
 		$order->update_status( 'on-hold', sprintf( 'Put back on hold. MMG transaction ID %1$s is used on order #%2$d. One MMG payment pays one order. Check both orders in the MMG merchant portal before you ship either.', $txn, $owner ) );
 	}
 
 	/**
 	 * A transfer order may only be paid, or reopened on hold, while it holds the claim on its transaction ID. A move
 	 * into a paid status (Processing, Completed and any custom paid status), or into on-hold from cancelled, failed or
-	 * pending, takes the claim; when another order holds the ID, the order is saved on hold instead and both orders
-	 * get a note, so staff check the payment before they ship either. This runs before the order is saved, so
-	 * WooCommerce sends the on-hold email, not a "processing" one, and no later save of another copy undoes it.
+	 * pending, takes the claim. When another order holds the ID, a move to a paid status keeps the order's saved status
+	 * (no "processing" email), a reopen to on-hold goes ahead with a warning, and both orders get a note, so staff
+	 * check the payment before they ship either. This runs before the order is saved, so no later save of another
+	 * copy undoes it.
 	 *
 	 * @param WC_Order $order Order about to be saved.
 	 */
@@ -505,7 +526,9 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		if ( $to === 'on-hold' ) {
 			$order->add_order_note( 'Warning: ' . $warning );
 		} else {
-			$order->set_status( 'on-hold', 'Kept on hold. ' . $warning );
+			// Keep the saved status, quietly: no status note and no email, as the customer's payment pays another order.
+			$order->set_status( $from, false );
+			$order->add_order_note( 'Not marked paid. ' . $warning );
 			// Moving to a paid status stamped new payment and completion dates; keep the saved ones.
 			$order->set_date_paid( $saved['date_paid'] ?? null );
 			$order->set_date_completed( $saved['date_completed'] ?? null );
