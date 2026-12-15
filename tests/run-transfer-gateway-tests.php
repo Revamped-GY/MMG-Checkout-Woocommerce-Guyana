@@ -130,8 +130,16 @@ class WC_Order {
 		$from = $this->saved_status;
 		$this->saved_status = null;
 		$this->saved_dates = null;
-		if ( $from !== null && $from !== $this->status && in_array( $this->status, array( 'cancelled', 'failed' ), true ) && class_exists( 'WC_Gateway_MMGWC_Transfer' ) ) {
-			WC_Gateway_MMGWC_Transfer::release_claim( $this->id );
+		if ( $from !== null && $from !== $this->status && class_exists( 'WC_Gateway_MMGWC_Transfer' ) ) {
+			if ( in_array( $this->status, array( 'cancelled', 'failed' ), true ) ) {
+				WC_Gateway_MMGWC_Transfer::release_claim( $this->id );
+			}
+			if ( $GLOBALS['test_race_after_write'] ) {
+				$race = $GLOBALS['test_race_after_write'];
+				$GLOBALS['test_race_after_write'] = null;
+				$race();
+			}
+			WC_Gateway_MMGWC_Transfer::confirm_after_save( $this->id, $from, $this->status, $this );
 		}
 	}
 
@@ -147,6 +155,10 @@ class WC_Order {
 
 	public function get_payment_method() {
 		return $this->method;
+	}
+
+	public function get_status() {
+		return $this->status;
 	}
 
 	public function get_currency() {
@@ -236,6 +248,24 @@ function get_option( $key, $default = false ) {
 	return $test_options[ $key ] ?? $default;
 }
 $test_actions = array();
+$test_race_after_write = null;
+$test_rest = false;
+class WP_Post {
+	public $post_type;
+	public function __construct( string $type ) {
+		$this->post_type = $type;
+	}
+}
+final class Test_WooCommerce {
+	public $cart = null;
+	public function is_rest_api_request() {
+		return $GLOBALS['test_rest'];
+	}
+}
+function WC() {
+	static $wc = null;
+	return $wc ?? ( $wc = new Test_WooCommerce() );
+}
 function add_action( $hook, $callback, ...$args ) {
 	$GLOBALS['test_actions'][ $hook ][] = $callback;
 	return true;
@@ -334,7 +364,7 @@ function pay( $gateway, int $order_id, string $txn, array $extra = array() ): st
 		$test_orders[ $order_id ] = new WC_Order( $order_id );
 	}
 	$test_notices = array();
-	$_POST = array( 'mmgwc_transfer_txn' => $txn ) + $extra;
+	$_POST = array( 'mmgwc_transfer_txn' => $txn ) + $extra + array( 'mmgwc_transfer_to' => WC_Gateway_MMGWC_Transfer::merchant_number() );
 	return $gateway->process_payment( $order_id )['result'];
 }
 
@@ -361,6 +391,9 @@ transfer_check( $gateway->is_available(), 'Shown with a merchant number in GYD.'
 MMGWC_Payment_Context::$currency = 'USD';
 transfer_check( ! $gateway->is_available(), 'Hidden for other currencies.' );
 MMGWC_Payment_Context::$currency = 'GYD';
+$test_rest = true;
+transfer_check( ! $gateway->is_available(), 'Hidden from the block checkout (Store API).' );
+$test_rest = false;
 transfer_check( strpos( $gateway->get_icon(), 'mmgwc-gateway-icon' ) === false, 'No icon without a logo address.' );
 
 // Checkout validation.
@@ -411,8 +444,24 @@ $test_orders[122]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '00555666777
 transfer_check( pay( $gateway, 123, '555666777' ) === 'failure', 'An ID on an older transfer order without a claim is refused.' );
 
 // An MMG Checkout payment that took the shared claim first blocks a transfer order, and the other way round.
+$test_orders[130] = new WC_Order( 130 );
+$test_orders[130]->method = 'mmg_checkout';
+$test_orders[130]->status = 'processing';
 MMGWC_Atomic_Option::$store[ MMGWC_Transaction_Claim::key( '444555666' ) ] = '130';
 transfer_check( pay( $gateway, 131, '444555666' ) === 'failure', 'An ID claimed by MMG Checkout is refused.' );
+transfer_check( strpos( (string) end( $test_orders[130]->notes ), 'order #131 entered MMG transaction ID 444555666' ) !== false, 'The order holding the ID is warned about the refused order.' );
+transfer_check( strpos( (string) end( $test_orders[131]->notes ), 'which order #130 holds' ) !== false, 'The refused order says which order holds the ID.' );
+$notes_before = count( $test_orders[130]->notes );
+pay( $gateway, 131, '444555666' );
+transfer_check( count( $test_orders[130]->notes ) === $notes_before, 'A customer trying again adds no more notes to the holding order.' );
+// A claim left by an order that no longer exists does not block the ID.
+MMGWC_Atomic_Option::$store[ MMGWC_Transaction_Claim::key( '444555777' ) ] = '139';
+transfer_check( pay( $gateway, 138, '444555777' ) === 'success' && claim_owner( '444555777' ) === '138', 'A claim left by a deleted order is taken over.' );
+// The merchant number must come with the order, so the "number changed" check cannot be skipped.
+$test_notices = array();
+$test_orders[137] = new WC_Order( 137 );
+$_POST = array( 'mmgwc_transfer_txn' => '444555888' );
+transfer_check( $gateway->process_payment( 137 )['result'] === 'failure' && claim_owner( '444555888' ) === '', 'An order without the merchant number shown is refused.' );
 transfer_check( pay( $gateway, 132, '333444555' ) === 'success', 'A new ID is accepted.' );
 transfer_check( ! MMGWC_Transaction_Claim::reserve( '0333-444-555', 133 ), 'MMG Checkout cannot claim an ID a transfer order holds.' );
 
@@ -479,6 +528,8 @@ $test_orders[185]->date_completed = 'completed-earlier';
 $test_orders[185]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '185185185';
 MMGWC_Transaction_Claim::reserve( '185185185', 185 );
 $test_orders[185]->update_status( 'cancelled' );
+$test_orders[186] = new WC_Order( 186 );
+$test_orders[186]->method = 'mmg_checkout';
 MMGWC_Transaction_Claim::reserve( '185185185', 186 );
 $test_orders[185]->update_status( 'completed' );
 transfer_check( $test_orders[185]->status === 'on-hold' && $test_orders[185]->date_completed === 'completed-earlier' && $test_orders[185]->date_paid === 'paid-earlier', 'A reopened order kept on hold keeps its saved paid and completed dates.' );
@@ -486,6 +537,7 @@ transfer_check( $test_orders[185]->status === 'on-hold' && $test_orders[185]->da
 // The claim moves on when a cancelled holder frees it between the read and the swap.
 $test_orders[187] = new WC_Order( 187 );
 $test_orders[187]->status = 'on-hold';
+$test_orders[187]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '187187187';
 MMGWC_Transaction_Claim::reserve( '187187187', 187 );
 MMGWC_Atomic_Option::$race = function () {
 	unset( MMGWC_Atomic_Option::$store[ MMGWC_Transaction_Claim::key( '187187187' ) ] );
@@ -502,6 +554,54 @@ WC_Gateway_MMGWC_Transfer::init();
 transfer_check( in_array( array( 'WC_Gateway_MMGWC_Transfer', 'release_claim' ), $test_actions['woocommerce_before_delete_order'] ?? array(), true ), 'Release runs before an order is deleted.' );
 WC_Gateway_MMGWC_Transfer::release_claim( 189 );
 transfer_check( claim_owner( '189189189' ) === '', 'A deleted transfer order frees its ID.' );
+MMGWC_Transaction_Claim::reserve( '189189189', 189 );
+WC_Gateway_MMGWC_Transfer::release_claim_for_post( 189, new WP_Post( 'page' ) );
+transfer_check( claim_owner( '189189189' ) === '189', 'Deleting another kind of post frees nothing.' );
+transfer_check( in_array( array( 'WC_Gateway_MMGWC_Transfer', 'release_claim_for_post' ), $test_actions['before_delete_post'] ?? array(), true ), 'Release also runs when classic order storage deletes the order post.' );
+WC_Gateway_MMGWC_Transfer::release_claim_for_post( 189, new WP_Post( 'shop_order' ) );
+transfer_check( claim_owner( '189189189' ) === '', 'Emptying the bin with classic order storage frees the ID.' );
+
+// A takeover leaves an order that is not marked paid where it is, and only adds a note.
+foreach ( array( 'cancelled', 'refunded', 'trash' ) as $i => $holder_status ) {
+	$hid = 191 + $i;
+	$htx = '19' . $hid . '19' . $hid;
+	$test_orders[ $hid ] = new WC_Order( $hid );
+	$test_orders[ $hid ]->status = $holder_status;
+	$test_orders[ $hid ]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = $htx;
+	MMGWC_Transaction_Claim::reserve( $htx, $hid );
+	transfer_check( MMGWC_Transaction_Claim::take_from_transfer_order( $htx, 199 ) && $test_orders[ $hid ]->status === $holder_status && strpos( (string) end( $test_orders[ $hid ]->notes ), 'paid order #199' ) !== false, "A $holder_status transfer order keeps its status and gets a note when its ID is taken." );
+}
+
+// Staff changed a transfer order's payment method: it still frees its ID, and a confirmed payment can still take it.
+$test_orders[195] = new WC_Order( 195 );
+$test_orders[195]->status = 'on-hold';
+$test_orders[195]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '195195195';
+MMGWC_Transaction_Claim::reserve( '195195195', 195 );
+$test_orders[195]->method = 'cod';
+transfer_check( MMGWC_Transaction_Claim::take_from_transfer_order( '195195195', 196 ) && claim_owner( '195195195' ) === '196', 'A confirmed payment takes the ID from a transfer order switched to another method.' );
+MMGWC_Transaction_Claim::release( '195195195', 196 );
+MMGWC_Transaction_Claim::reserve( '195195195', 195 );
+$test_orders[195]->update_status( 'cancelled' );
+transfer_check( claim_owner( '195195195' ) === '', 'Cancelling it frees its ID.' );
+$test_orders[194] = new WC_Order( 194 );
+$test_orders[194]->method = 'mmg_checkout';
+$test_orders[194]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '194194194';
+MMGWC_Transaction_Claim::reserve( '194194199', 194 );
+transfer_check( MMGWC_Transaction_Claim::take_from_transfer_order( '194194199', 197 ) === false, 'An order that recorded a different ID is not treated as its transfer order.' );
+
+// A confirmed payment that takes the ID while staff save the order as Processing puts it straight back on hold.
+$test_orders[198] = new WC_Order( 198 );
+$test_orders[198]->status = 'on-hold';
+$test_orders[198]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '198198198';
+MMGWC_Transaction_Claim::reserve( '198198198', 198 );
+$test_orders[200] = new WC_Order( 200 );
+$test_orders[200]->method = 'mmg_checkout';
+$test_race_after_write = function () {
+	MMGWC_Atomic_Option::$store[ MMGWC_Transaction_Claim::key( '198198198' ) ] = '200';
+};
+$test_orders[198]->update_status( 'processing' );
+transfer_check( $test_orders[198]->status === 'on-hold' && strpos( (string) end( $test_orders[198]->notes ), 'used on order #200' ) !== false, 'An order that lost its ID during the save goes back on hold.' );
+transfer_check( in_array( array( 'WC_Gateway_MMGWC_Transfer', 'confirm_after_save' ), $test_actions['woocommerce_order_status_changed'] ?? array(), true ), 'The check runs after every status change WooCommerce saves.' );
 
 // Wrong currency on the order.
 $test_orders[160] = new WC_Order( 160 );

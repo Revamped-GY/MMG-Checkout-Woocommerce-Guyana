@@ -564,6 +564,7 @@ check_code( $result, 'transaction_reused', 'A live MMG Checkout payment cannot u
 MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '20373216965962' ), '910' );
 $registered_orders[910] = new WC_Order( 910, array(), false, true );
 $registered_orders[910]->set_payment_method( 'mmg_transfer' );
+$registered_orders[910]->set_meta( '_mmg_transfer_transaction_id', '20373216965962' );
 $shared_response['transactionId'] = '20373216965962';
 $result = MMGWC_Payment_Verifier::verify_hosted_callback( new WC_Order( 62, base_meta() ), $shared_response, $hosted_only_config );
 check( $result['valid'] === true, 'A live MMG Checkout payment wins an ID an MMG transfer order typed.' );
@@ -574,6 +575,7 @@ check( $registered_orders[910]->get_status() === 'on-hold' && strpos( (string) e
 MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '20373216965964' ), '911' );
 $registered_orders[911] = new WC_Order( 911, array(), false, true );
 $registered_orders[911]->set_payment_method( 'mmg_transfer' );
+$registered_orders[911]->set_meta( '_mmg_transfer_transaction_id', '20373216965964' );
 $registered_orders[911]->set_status( 'processing' );
 $typed_lookup = $initiated_lookup;
 $typed_lookup['transactionReference'] = '20373216965964';
@@ -591,6 +593,7 @@ check( $registered_orders[911]->get_status() === 'on-hold' && strpos( (string) e
 MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '20373216965965' ), '912' );
 $registered_orders[912] = new WC_Order( 912, array(), false, true );
 $registered_orders[912]->set_payment_method( 'mmg_transfer' );
+$registered_orders[912]->set_meta( '_mmg_transfer_transaction_id', '20373216965965' );
 $callback_response = base_response();
 $callback_response['transactionId'] = '20373216965965';
 $callback_lookup = base_lookup();

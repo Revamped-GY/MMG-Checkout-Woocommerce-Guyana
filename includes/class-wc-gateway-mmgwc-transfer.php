@@ -14,6 +14,7 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 	public const META_TXN_ID = '_mmg_transfer_transaction_id';
 	public const META_PAYER_HINT = '_mmg_transfer_payer_hint';
 	public const META_MERCHANT_NUMBER = '_mmg_transfer_merchant_number';
+	public const META_REFUSED_ORDERS = '_mmg_transfer_refused_orders';
 	private const ORDER_LOCK_PREFIX = 'mmgwc_transfer_order_lock_';
 
 	public function __construct() {
@@ -46,6 +47,9 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		add_action( 'woocommerce_order_status_failed', array( __CLASS__, 'release_claim' ) );
 		add_action( 'woocommerce_before_order_object_save', array( __CLASS__, 'reclaim_before_save' ) );
 		add_action( 'woocommerce_before_delete_order', array( __CLASS__, 'release_claim' ) );
+		// Classic order storage deletes orders (Empty Trash, Delete permanently, the 30-day bin clean-up) as posts.
+		add_action( 'before_delete_post', array( __CLASS__, 'release_claim_for_post' ), 10, 2 );
+		add_action( 'woocommerce_order_status_changed', array( __CLASS__, 'confirm_after_save' ), 10, 4 );
 	}
 
 	public function init_form_fields() {
@@ -91,6 +95,10 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 
 	public function is_available() {
 		if ( ! parent::is_available() || self::merchant_number() === '' ) {
+			return false;
+		}
+		// Classic checkout only: the block checkout (Store API) does not show the steps or send the merchant number.
+		if ( function_exists( 'WC' ) && is_object( WC() ) && method_exists( WC(), 'is_rest_api_request' ) && WC()->is_rest_api_request() ) {
 			return false;
 		}
 		$currency = class_exists( 'MMGWC_Payment_Context' ) ? MMGWC_Payment_Context::current_checkout_currency() : '';
@@ -315,13 +323,19 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 
 	private function place_on_hold( WC_Order $order, string $txn, string $payer ): array {
 		$shown_to = preg_replace( '/\D+/', '', self::posted( 'mmgwc_transfer_to' ) );
-		if ( $shown_to !== '' && $shown_to !== preg_replace( '/\D+/', '', self::merchant_number() ) ) {
+		if ( $shown_to !== preg_replace( '/\D+/', '', self::merchant_number() ) ) {
 			wc_add_notice( 'Our MMG merchant number changed while you were paying. If you already sent the money, contact us with the transaction ID. Otherwise check the new number and try again.', 'error' );
 			return array( 'result' => 'failure' );
 		}
 		$used_message = 'This MMG transaction ID is already used on another order. Check the receipt, or contact us if you think this is wrong.';
 		// One MMG payment pays one order, whichever MMG payment method recorded it.
-		if ( self::order_using( $txn, (int) $order->get_id() ) !== 0 || ! MMGWC_Transaction_Claim::reserve( $txn, (int) $order->get_id() ) ) {
+		$holder = self::order_using( $txn, (int) $order->get_id() );
+		if ( $holder === 0 && ! MMGWC_Transaction_Claim::reserve( $txn, (int) $order->get_id() ) ) {
+			$holder = MMGWC_Transaction_Claim::owner( $txn );
+			$holder = $holder > 0 ? $holder : -1;
+		}
+		if ( $holder !== 0 ) {
+			self::note_refused( $order, $txn, $holder );
 			wc_add_notice( $used_message, 'error' );
 			return array( 'result' => 'failure' );
 		}
@@ -363,22 +377,83 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		);
 	}
 
+	/**
+	 * Tells staff on both orders that a customer entered an ID another order holds, so neither ships unchecked.
+	 * The holding order gets one note for each refused order, however often that customer tries again.
+	 */
+	private static function note_refused( WC_Order $order, string $txn, int $holder_id ): void {
+		$id = (int) $order->get_id();
+		$holder = $holder_id > 0 ? wc_get_order( $holder_id ) : false;
+		if ( ! $holder instanceof WC_Order ) {
+			return;
+		}
+		$refused = $holder->get_meta( self::META_REFUSED_ORDERS );
+		$refused = is_array( $refused ) ? array_map( 'intval', $refused ) : array();
+		if ( in_array( $id, $refused, true ) ) {
+			return;
+		}
+		$order->add_order_note( sprintf( 'Checkout refused: the customer entered MMG transaction ID %1$s, which order #%2$d holds.', $txn, $holder_id ) );
+		$holder->add_order_note( sprintf( 'Warning: the customer on order #%1$d entered MMG transaction ID %2$s at checkout and was refused because this order holds it. If both customers say they paid, check the MMG merchant portal before you ship.', $id, $txn ) );
+		$refused[] = $id;
+		$holder->update_meta_data( self::META_REFUSED_ORDERS, array_slice( $refused, -20 ) );
+		$holder->save();
+	}
+
 	public function process_refund( $order_id, $amount = null, $reason = '' ) {
 		return new WP_Error( 'mmgwc_refunds_not_supported', 'Refunds must be processed in MMG.' );
 	}
 
 	/**
-	 * A cancelled or failed order frees its transaction ID, so the payment can be used for a new order.
+	 * A cancelled, failed or deleted order frees the transaction ID it recorded, even if staff changed its payment
+	 * method since, so the payment can be used for a new order. Only the order that holds the claim frees it.
 	 */
 	public static function release_claim( $order_id ): void {
 		$order = wc_get_order( $order_id );
-		if ( ! $order instanceof WC_Order || $order->get_payment_method() !== self::ID ) {
+		if ( ! $order instanceof WC_Order ) {
 			return;
 		}
 		$txn = (string) $order->get_meta( self::META_TXN_ID );
 		if ( $txn !== '' ) {
 			MMGWC_Transaction_Claim::release( $txn, (int) $order->get_id() );
 		}
+	}
+
+	/**
+	 * @param int          $post_id Post being deleted.
+	 * @param WP_Post|null $post    The post.
+	 */
+	public static function release_claim_for_post( $post_id, $post = null ): void {
+		if ( $post instanceof WP_Post && $post->post_type !== 'shop_order' ) {
+			return;
+		}
+		self::release_claim( $post_id );
+	}
+
+	/**
+	 * Checks again once a transfer order was saved as paid. A payment MMG tied to another order can take the ID in the
+	 * moment between the check before the save and the save itself; the order then goes straight back on hold.
+	 *
+	 * @param int           $order_id Order ID.
+	 * @param string        $from     Old status.
+	 * @param string        $to       New status.
+	 * @param WC_Order|null $order    The order.
+	 */
+	public static function confirm_after_save( $order_id, $from, $to, $order = null ): void {
+		$paid = function_exists( 'wc_get_is_paid_statuses' ) ? (array) wc_get_is_paid_statuses() : array( 'processing', 'completed' );
+		if ( ! in_array( (string) $to, $paid, true ) || in_array( (string) $from, $paid, true ) ) {
+			return;
+		}
+		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof WC_Order || $order->get_payment_method() !== self::ID ) {
+			return;
+		}
+		$txn = (string) $order->get_meta( self::META_TXN_ID );
+		$id = (int) $order->get_id();
+		if ( $txn === '' || MMGWC_Transaction_Claim::reserve( $txn, $id ) ) {
+			return;
+		}
+		$owner = MMGWC_Transaction_Claim::owner( $txn );
+		$order->update_status( 'on-hold', sprintf( 'Put back on hold. MMG transaction ID %1$s is used on order #%2$d. One MMG payment pays one order. Check both orders in the MMG merchant portal before you ship either.', $txn, $owner ) );
 	}
 
 	/**
