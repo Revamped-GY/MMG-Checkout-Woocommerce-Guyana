@@ -4,7 +4,7 @@ Tags: mmg, guyana, payment gateway, mobile money, woocommerce
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.19.1
+Stable tag: 2.19.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -79,6 +79,11 @@ Yes. Turn on conversion under Settings → Currency. The order is charged in Guy
 Keys and passwords are encrypted in your WordPress database. You can also set them in wp-config.php. They are never written to the logs.
 
 == Changelog ==
+
+= 2.19.2 =
+
+* Fixed: bookings paid with MMG Checkout failed in booking plugins such as Amelia, because the saved payment method name included the logo's HTML. The name is now plain text.
+* Orders placed with earlier versions show "MMG Checkout" instead of HTML.
 
 = 2.19.1 =
 
@@ -159,6 +164,9 @@ Keys and passwords are encrypted in your WordPress database. You can also set th
 Older versions are listed in the [full changelog](https://github.com/Revamped-GY/MMG-Checkout-Woocommerce-Guyana/blob/main/CHANGELOG.md).
 
 == Upgrade Notice ==
+
+= 2.19.2 =
+Fixes bookings paid with MMG Checkout in Amelia and other booking plugins. Your settings are kept.
 
 = 2.19.1 =
 Security update. Only administrators can change the MMG account details. Your settings are kept.
