@@ -50,6 +50,7 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		// Classic order storage deletes orders (Empty Trash, Delete permanently, the 30-day bin clean-up) as posts.
 		add_action( 'before_delete_post', array( __CLASS__, 'release_claim_for_post' ), 10, 2 );
 		add_action( 'woocommerce_order_status_changed', array( __CLASS__, 'confirm_after_save' ), 10, 4 );
+		add_filter( 'woocommerce_valid_order_statuses_for_payment_complete', array( __CLASS__, 'payment_complete_statuses' ), 10, 2 );
 	}
 
 	public function init_form_fields() {
@@ -361,7 +362,7 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 			$order->add_order_note( sprintf( 'This MMG transaction ID was also entered on order #%d, which was cancelled or failed. Check that the payment was not refunded in MMG.', $earlier ) );
 		}
 		if ( $deleted > 0 ) {
-			$order->add_order_note( sprintf( 'Warning: this MMG transaction ID was used on order #%d, which was paid and has since been deleted. Check the payment date in the MMG merchant portal before you ship.', $deleted ) );
+			$order->add_order_note( 'Warning: ' . self::deleted_warning( $txn, $deleted ) );
 		}
 		$order->update_status(
 			'on-hold',
@@ -382,6 +383,10 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 			'result' => 'success',
 			'redirect' => $this->get_return_url( $order ),
 		);
+	}
+
+	private static function deleted_warning( string $txn, int $deleted_order_id ): string {
+		return sprintf( 'MMG transaction ID %1$s was used on order #%2$d, which was paid and has since been deleted. Check the payment date in the MMG merchant portal before you ship.', $txn, $deleted_order_id );
 	}
 
 	/**
@@ -450,6 +455,28 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 	}
 
 	/**
+	 * Another system (the REST API's set_paid, a point-of-sale or fulfilment plugin) may call payment_complete() on a
+	 * transfer order. While another order holds its transaction ID, WooCommerce records no payment for it: no paid
+	 * date, no "Payment via" note, no woocommerce_payment_complete action (stock, access, fulfilment).
+	 *
+	 * @param array         $statuses Statuses payment_complete() accepts.
+	 * @param WC_Order|null $order    The order.
+	 * @return array
+	 */
+	public static function payment_complete_statuses( $statuses, $order = null ) {
+		if ( ! $order instanceof WC_Order || $order->get_payment_method() !== self::ID ) {
+			return $statuses;
+		}
+		$txn = (string) $order->get_meta( self::META_TXN_ID );
+		$owner = $txn !== '' ? MMGWC_Transaction_Claim::owner( $txn ) : 0;
+		if ( $owner > 0 && $owner !== (int) $order->get_id() && wc_get_order( $owner ) ) {
+			$order->add_order_note( sprintf( 'Payment not recorded: MMG transaction ID %1$s is used on order #%2$d. One MMG payment pays one order.', $txn, $owner ) );
+			return array();
+		}
+		return $statuses;
+	}
+
+	/**
 	 * Checks again once a transfer order was saved as paid. A payment MMG tied to another order can take the ID in the
 	 * moment between the check before the save and the save itself; the order then goes straight back on hold.
 	 *
@@ -469,7 +496,12 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		}
 		$txn = (string) $order->get_meta( self::META_TXN_ID );
 		$id = (int) $order->get_id();
-		if ( $txn === '' || MMGWC_Transaction_Claim::reserve( $txn, $id ) ) {
+		$replaced = 0;
+		if ( $txn === '' || ( MMGWC_Transaction_Claim::reserve( $txn, $id, $replaced ) && $replaced === 0 ) ) {
+			return;
+		}
+		if ( $replaced > 0 ) {
+			$order->update_status( 'on-hold', 'Put back on hold. ' . self::deleted_warning( $txn, $replaced ) );
 			return;
 		}
 		$owner = MMGWC_Transaction_Claim::owner( $txn );
@@ -512,17 +544,23 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		}
 		$id = (int) $order->get_id();
 		$other = self::order_using( $txn, $id );
-		if ( MMGWC_Transaction_Claim::reserve( $txn, $id ) ) {
-			if ( $other === 0 ) {
+		$replaced = 0;
+		if ( MMGWC_Transaction_Claim::reserve( $txn, $id, $replaced ) ) {
+			if ( $other === 0 && $replaced === 0 ) {
 				return;
 			}
 		} else {
 			$owner = MMGWC_Transaction_Claim::owner( $txn );
 			$other = $owner > 0 && $owner !== $id ? $owner : $other;
 		}
-		$warning = $other > 0
-			? sprintf( 'MMG transaction ID %1$s is also used on order #%2$d. One MMG payment pays one order. Check both orders in the MMG merchant portal before you ship either.', $txn, $other )
-			: sprintf( 'Could not confirm that MMG transaction ID %s is not used on another order. Check the MMG merchant portal before you ship.', $txn );
+		if ( $other > 0 ) {
+			$warning = sprintf( 'MMG transaction ID %1$s is also used on order #%2$d. One MMG payment pays one order. Check both orders in the MMG merchant portal before you ship either.', $txn, $other );
+		} elseif ( $replaced > 0 ) {
+			// This order now holds the ID, so staff can mark it paid again once they have checked the payment.
+			$warning = self::deleted_warning( $txn, $replaced );
+		} else {
+			$warning = sprintf( 'Could not confirm that MMG transaction ID %s is not used on another order. Check the MMG merchant portal before you ship.', $txn );
+		}
 		if ( $to === 'on-hold' ) {
 			$order->add_order_note( 'Warning: ' . $warning );
 		} else {

@@ -275,7 +275,8 @@ function add_action( $hook, $callback, ...$args ) {
 	$GLOBALS['test_actions'][ $hook ][] = $callback;
 	return true;
 }
-function add_filter( ...$args ) {
+function add_filter( $hook, $callback, ...$args ) {
+	$GLOBALS['test_actions'][ $hook ][] = $callback;
 	return true;
 }
 function apply_filters( $hook, $value ) {
@@ -579,6 +580,44 @@ unset( $test_orders[190] );
 transfer_check( pay( $gateway, 201, '190190190' ) === 'success' && claim_owner( '190190190' ) === '201', 'A new order can use the ID of a deleted paid order.' );
 transfer_check( strpos( implode( ' ', $test_orders[201]->notes ), 'used on order #190, which was paid and has since been deleted' ) !== false, 'It gets a warning to check the payment date.' );
 transfer_check( in_array( array( 'WC_Gateway_MMGWC_Transfer', 'release_claim_on_delete' ), $test_actions['woocommerce_before_delete_order'] ?? array(), true ), 'HPOS deletion checks whether the order was paid.' );
+
+// Staff mark a held order paid after the order that took its ID was paid and deleted: warned first, then allowed.
+$test_orders[204] = new WC_Order( 204 );
+$test_orders[204]->status = 'on-hold';
+$test_orders[204]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '204204204';
+MMGWC_Atomic_Option::$store[ MMGWC_Transaction_Claim::key( '204204204' ) ] = '205';
+$test_orders[204]->update_status( 'processing' );
+transfer_check( $test_orders[204]->status === 'on-hold' && strpos( (string) end( $test_orders[204]->notes ), 'order #205, which was paid and has since been deleted' ) !== false, 'Marking it paid is refused once, with a warning about the deleted order.' );
+transfer_check( claim_owner( '204204204' ) === '204', 'The order now holds the ID.' );
+$test_orders[204]->update_status( 'processing' );
+transfer_check( $test_orders[204]->status === 'processing', 'Staff can then mark it paid.' );
+
+// The same, when the ID passes to an order that is then deleted while staff save: put back on hold with the warning.
+$test_orders[208] = new WC_Order( 208 );
+$test_orders[208]->status = 'on-hold';
+$test_orders[208]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '208208208';
+MMGWC_Transaction_Claim::reserve( '208208208', 208 );
+$test_race_after_write = function () {
+	MMGWC_Atomic_Option::$store[ MMGWC_Transaction_Claim::key( '208208208' ) ] = '209';
+};
+$test_orders[208]->update_status( 'processing' );
+transfer_check( $test_orders[208]->status === 'on-hold' && strpos( (string) end( $test_orders[208]->notes ), 'order #209, which was paid and has since been deleted' ) !== false, 'An order whose ID passed to a since-deleted order during the save goes back on hold with a warning.' );
+
+// payment_complete() records no payment for a transfer order whose ID another order holds.
+$test_orders[206] = new WC_Order( 206 );
+$test_orders[206]->status = 'on-hold';
+$test_orders[206]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '206206206';
+$test_orders[207] = new WC_Order( 207 );
+$test_orders[207]->method = 'mmg_checkout';
+MMGWC_Transaction_Claim::reserve( '206206206', 207 );
+$valid = array( 'on-hold', 'pending', 'failed', 'cancelled' );
+transfer_check( WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[206] ) === array(), 'payment_complete() is refused while another order holds the ID.' );
+transfer_check( strpos( (string) end( $test_orders[206]->notes ), 'Payment not recorded' ) === 0, 'Staff are told why.' );
+transfer_check( WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[207] ) === $valid, 'Other payment methods are not affected.' );
+MMGWC_Transaction_Claim::release( '206206206', 207 );
+MMGWC_Transaction_Claim::reserve( '206206206', 206 );
+transfer_check( WC_Gateway_MMGWC_Transfer::payment_complete_statuses( $valid, $test_orders[206] ) === $valid, 'The order holding its own ID can be paid.' );
+transfer_check( in_array( array( 'WC_Gateway_MMGWC_Transfer', 'payment_complete_statuses' ), $test_actions['woocommerce_valid_order_statuses_for_payment_complete'] ?? array(), true ), 'The filter is registered.' );
 
 // A takeover leaves an order that is not marked paid where it is, and only adds a note.
 foreach ( array( 'cancelled', 'refunded', 'trash' ) as $i => $holder_status ) {

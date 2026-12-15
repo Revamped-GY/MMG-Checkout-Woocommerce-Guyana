@@ -84,6 +84,7 @@ Keys and passwords are encrypted in your WordPress database. You can also set th
 = 2.20.0 =
 
 * New payment method: MMG transfer with a transaction ID. The customer, or someone paying for them, sends the total to your MMG merchant number in the MMG app and enters the transaction ID at checkout. The order waits on hold until you find the payment in the MMG merchant portal. Classic checkout only.
+* One live MMG payment now pays one order across MMG Checkout, approval requests and MMG transfer, even when the settings or API host change. A transaction ID already used by another order is refused.
 
 = 2.19.2 =
 
@@ -171,7 +172,7 @@ Older versions are listed in the [full changelog](https://github.com/Revamped-GY
 == Upgrade Notice ==
 
 = 2.20.0 =
-Adds an optional MMG transfer payment method. It is off until you turn it on and enter your MMG merchant number. Your settings are kept.
+Adds an optional MMG transfer payment method, off until you turn it on and enter your MMG merchant number. One live MMG payment now pays one order across all MMG payment methods. Your settings are kept.
 
 = 2.19.2 =
 Fixes bookings paid with MMG Checkout in Amelia and other booking plugins. Your settings are kept.
