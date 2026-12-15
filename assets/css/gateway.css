@@ -272,3 +272,29 @@
 		transition: none;
 	}
 }
+
+/* MMG transfer with a transaction ID */
+.wc_payment_method.payment_method_mmg_transfer label,
+.woocommerce-checkout-payment .payment_method_mmg_transfer label {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.wc_payment_method.payment_method_mmg_transfer label .mmgwc-gateway-icon {
+	order: -1;
+}
+
+.mmgwc-transfer-step {
+	margin: 0 0 8px;
+}
+
+.mmgwc-transfer-number {
+	letter-spacing: 0.03em;
+	white-space: nowrap;
+}
+
+.mmgwc-transfer-note {
+	margin: 8px 0 0;
+	font-size: 0.9em;
+}

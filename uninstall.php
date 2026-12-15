@@ -31,6 +31,7 @@ function mmgwc_uninstall_site(): void {
 	$options_to_delete = array(
 		'woocommerce_mmg_checkout_settings',
 		'woocommerce_mmg_initiated_settings',
+		'woocommerce_mmg_transfer_settings',
 		'mmgwc_subscriptions_settings',
 		'mmgwc_feature_flags',
 		'mmgwc_version',

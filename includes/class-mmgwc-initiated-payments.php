@@ -468,7 +468,7 @@ final class MMGWC_Initiated_Payments {
 			$order->save();
 
 			if ( in_array( $lookup_status, array( 'successful', 'completed' ), true ) ) {
-				$verification = MMGWC_Payment_Verifier::verify_lookup_for_order( $order, $reference, $lookup, $config, $verification_snapshot );
+				$verification = MMGWC_Payment_Verifier::verify_lookup_for_order( $order, $reference, $lookup, $config, $verification_snapshot, true );
 				if ( ! empty( $verification['valid'] ) || ! empty( $verification['settlement_verified'] ) ) {
 					if ( ! MMGWC_Payment_Verifier::renew_order_lock( $order_id ) ) {
 						self::schedule_check( $order_id, self::retry_delay( $attempts ), $from_scheduled_action );
@@ -482,7 +482,7 @@ final class MMGWC_Initiated_Payments {
 					$order = $pre_completion_order;
 					$payment_method_changed = $order->get_payment_method() !== 'mmg_initiated';
 					$verification_snapshot = $payment_method_changed ? array( 'payment_method' => 'mmg_initiated' ) : array();
-					$verification = MMGWC_Payment_Verifier::verify_lookup_for_order( $order, $reference, $lookup, $config, $verification_snapshot );
+					$verification = MMGWC_Payment_Verifier::verify_lookup_for_order( $order, $reference, $lookup, $config, $verification_snapshot, true );
 				}
 				if ( $payment_method_changed && ( ! empty( $verification['valid'] ) || ! empty( $verification['settlement_verified'] ) ) ) {
 					$review_transaction_id = (string) ( $verification['transaction_id'] ?? $reference );
@@ -543,7 +543,7 @@ final class MMGWC_Initiated_Payments {
 					}
 					$completion_method_changed = $completion_order->get_payment_method() !== 'mmg_initiated';
 					$completion_snapshot = $completion_method_changed ? array( 'payment_method' => 'mmg_initiated' ) : array();
-					$completion_verification = MMGWC_Payment_Verifier::verify_lookup_for_order( $completion_order, $reference, $lookup, $config, $completion_snapshot );
+					$completion_verification = MMGWC_Payment_Verifier::verify_lookup_for_order( $completion_order, $reference, $lookup, $config, $completion_snapshot, true );
 					if ( $completion_method_changed && ( ! empty( $completion_verification['valid'] ) || ! empty( $completion_verification['settlement_verified'] ) ) ) {
 						$completion_order->update_meta_data( MMGWC_META_REVIEW_TXN_ID, $transaction_id );
 						$completion_order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'verified:payment_method_changed_review' );

@@ -59,6 +59,17 @@ final class WC_Order {
 	public function set_status( string $status ): void { $this->status = $status; }
 	public function set_meta( string $key, string $value ): void { $this->meta[ $key ] = $value; }
 	public function set_date_paid( $date ): void { $this->date_paid = $date; }
+
+	public $notes = array();
+	public function has_status( $status ): bool { return in_array( $this->status, (array) $status, true ); }
+	public function add_order_note( string $note ): void { $this->notes[] = $note; }
+	public function update_status( string $status, string $note = '' ): void { $this->status = $status; $this->notes[] = $note; }
+}
+
+$registered_orders = array();
+function wc_get_order( $id ) {
+	global $registered_orders;
+	return $registered_orders[ (int) $id ] ?? false;
 }
 
 $orders_by_meta = array();
@@ -125,6 +136,18 @@ final class MMGWC_Atomic_Option {
 		}
 	}
 
+	public static function reserved_value( string $key ): ?string {
+		return self::$values[ $key ] ?? null;
+	}
+
+	public static function replace_reserved_value( string $key, string $old_value, string $new_value ): bool {
+		if ( ( self::$values[ $key ] ?? null ) !== $old_value ) {
+			return false;
+		}
+		self::$values[ $key ] = $new_value;
+		return true;
+	}
+
 	public static function renew_lock( string $key, string $owned_value ): string {
 		if ( ( self::$values[ $key ] ?? '' ) !== $owned_value ) {
 			return '';
@@ -136,6 +159,7 @@ final class MMGWC_Atomic_Option {
 	}
 }
 
+require dirname( __DIR__ ) . '/includes/class-mmgwc-transaction-claim.php';
 require dirname( __DIR__ ) . '/includes/class-mmgwc-payment-verifier.php';
 
 $failures = 0;
@@ -526,6 +550,72 @@ check( MMGWC_Payment_Verifier::renew_order_lock( 42 ) === true, 'The verifier re
 MMGWC_Payment_Verifier::release_order_lock( 42 );
 check( MMGWC_Payment_Verifier::acquire_order_lock( 42 ) === true, 'The verifier lock can be acquired after release.' );
 MMGWC_Payment_Verifier::release_order_lock( 42 );
+
+// One live MMG payment pays one order across payment methods: an ID an MMG transfer order holds cannot pay an
+// MMG Checkout order, whatever its spelling, and an MMG Checkout payment takes the shared claim itself.
+// A claim held by another MMG Checkout order is never taken.
+MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '020373216965960' ), '900' );
+$registered_orders[900] = new WC_Order( 900, base_meta(), false, true );
+$shared_response = base_response();
+$shared_response['transactionId'] = '20373216965960';
+$result = MMGWC_Payment_Verifier::verify_hosted_callback( new WC_Order( 60, base_meta() ), $shared_response, $hosted_only_config );
+check_code( $result, 'transaction_reused', 'A live MMG Checkout payment cannot use an ID another MMG Checkout order holds.' );
+// MMG's confirmation outranks a typed ID: the transfer order loses the claim and is held with a note.
+MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '20373216965962' ), '910' );
+$registered_orders[910] = new WC_Order( 910, array(), false, true );
+$registered_orders[910]->set_payment_method( 'mmg_transfer' );
+$registered_orders[910]->set_meta( '_mmg_transfer_transaction_id', '20373216965962' );
+$shared_response['transactionId'] = '20373216965962';
+$result = MMGWC_Payment_Verifier::verify_hosted_callback( new WC_Order( 62, base_meta() ), $shared_response, $hosted_only_config );
+check( $result['valid'] === true, 'A live MMG Checkout payment wins an ID an MMG transfer order typed.' );
+check( MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '20373216965962' ), '62' ), 'The MMG Checkout order now holds the shared claim.' );
+check( $registered_orders[910]->get_status() === 'on-hold' && strpos( (string) end( $registered_orders[910]->notes ), 'paid order #62' ) !== false, 'The transfer order is put on hold with a note naming the paid order.' );
+// An ID staff type in to check a payment is not tied to the order by MMG, so it never takes a transfer order's claim.
+// The same ID from the plugin's own approval request is tied to the order and takes it.
+MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '20373216965964' ), '911' );
+$registered_orders[911] = new WC_Order( 911, array(), false, true );
+$registered_orders[911]->set_payment_method( 'mmg_transfer' );
+$registered_orders[911]->set_meta( '_mmg_transfer_transaction_id', '20373216965964' );
+$registered_orders[911]->set_status( 'processing' );
+$typed_lookup = $initiated_lookup;
+$typed_lookup['transactionReference'] = '20373216965964';
+$typed_lookup['transactionReceipt'] = '20373216965964';
+$typed_lookup['executionId'] = '20373216965964';
+$typed_order = new WC_Order( 64, initiated_meta() );
+$typed_order->set_payment_method( 'mmg_initiated' );
+$result = MMGWC_Payment_Verifier::verify_lookup_for_order( $typed_order, '20373216965964', $typed_lookup, $initiated_config );
+check_code( $result, 'transaction_reused', 'A typed transaction ID cannot take the claim of an MMG transfer order.' );
+check( $registered_orders[911]->get_status() === 'processing' && $registered_orders[911]->notes === array(), 'The transfer order is left alone when the typed ID is refused.' );
+$result = MMGWC_Payment_Verifier::verify_lookup_for_order( $typed_order, '20373216965964', $typed_lookup, $initiated_config, array(), true );
+check( $result['valid'] === true, 'The approval request\'s own reference takes the claim from the transfer order.' );
+check( $registered_orders[911]->get_status() === 'on-hold' && strpos( (string) end( $registered_orders[911]->notes ), 'paid order #64' ) !== false, 'A Processing transfer order that lost its ID goes on hold with a note.' );
+// A hosted callback with a matching lookup is tied to the order by MMG, so it takes the claim too.
+MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '20373216965965' ), '912' );
+$registered_orders[912] = new WC_Order( 912, array(), false, true );
+$registered_orders[912]->set_payment_method( 'mmg_transfer' );
+$registered_orders[912]->set_meta( '_mmg_transfer_transaction_id', '20373216965965' );
+$callback_response = base_response();
+$callback_response['transactionId'] = '20373216965965';
+$callback_lookup = base_lookup();
+foreach ( array( 'transactionReference', 'transactionReceipt', 'executionId' ) as $lookup_field ) {
+	$callback_lookup[ $lookup_field ] = '20373216965965';
+}
+$result = MMGWC_Payment_Verifier::verify_callback( new WC_Order( 65, base_meta() ), $callback_response, $callback_lookup, base_config() );
+check( $result['valid'] === true && strpos( (string) end( $registered_orders[912]->notes ), 'paid order #65' ) !== false, 'A verified hosted callback takes the claim from an MMG transfer order.' );
+// Sandbox payments never take the shared claim.
+$sandbox_shared = base_meta();
+$sandbox_shared[ MMGWC_META_MODE ] = 'sandbox';
+$sandbox_shared_response = $sandbox_response;
+$sandbox_shared_response['transactionId'] = '20373216965963';
+$sandbox_shared_config = $sandbox_config;
+$sandbox_shared_config['checkout_url'] = 'https://sandbox.example.test/pay';
+$result = MMGWC_Payment_Verifier::verify_hosted_callback( new WC_Order( 63, $sandbox_shared ), $sandbox_shared_response, $sandbox_shared_config );
+check( MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '20373216965963' ), '999' ), 'A sandbox payment leaves the live shared claim free.' );
+$shared_response['transactionId'] = '20373216965961';
+$result = MMGWC_Payment_Verifier::verify_hosted_callback( new WC_Order( 61, base_meta() ), $shared_response, $hosted_only_config );
+check( $result['valid'] === true, 'A live MMG Checkout payment with a free ID is accepted.' );
+check( ! MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '20373216965961' ), '901' ), 'The MMG Checkout payment holds the shared claim, so a transfer order cannot take it.' );
+check( MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '20373216965961' ), '61' ), 'The shared claim belongs to the order MMG Checkout paid.' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "{$failures} of {$tests} payment verifier tests failed.\n" );
