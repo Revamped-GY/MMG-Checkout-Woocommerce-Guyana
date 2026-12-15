@@ -240,27 +240,30 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 			}
 		}
 		foreach ( $searches as $search ) {
+			// meta_key, meta_value and meta_compare work with both order stores; classic storage ignores meta_query.
 			$ids = wc_get_orders(
 				array(
 					'limit' => 5,
 					'return' => 'ids',
 					'status' => $search[1],
-					'meta_query' => array(
-						array(
-							'key' => $search[0],
-							'value' => $values,
-							'compare' => 'IN',
-						),
-					),
+					'meta_key' => $search[0],
+					'meta_value' => $values,
+					'meta_compare' => 'IN',
 				)
 			);
 			if ( ! is_array( $ids ) ) {
 				return -1;
 			}
 			foreach ( $ids as $id ) {
-				if ( (int) $id !== $current_order_id ) {
-					return (int) $id;
+				if ( (int) $id === $current_order_id ) {
+					continue;
 				}
+				// Every match must really carry the ID. If a store or plugin ignored the filter, refuse rather than guess.
+				$match = wc_get_order( (int) $id );
+				if ( ! $match instanceof WC_Order || ! in_array( (string) $match->get_meta( $search[0] ), $values, true ) ) {
+					return -1;
+				}
+				return (int) $id;
 			}
 		}
 		return 0;

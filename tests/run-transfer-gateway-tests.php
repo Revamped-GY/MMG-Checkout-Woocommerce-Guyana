@@ -249,6 +249,7 @@ function get_option( $key, $default = false ) {
 }
 $test_actions = array();
 $test_race_after_write = null;
+$test_ignore_meta = false;
 $test_rest = false;
 class WP_Post {
 	public $post_type;
@@ -327,17 +328,18 @@ function wc_get_order_statuses() {
 // Finds orders by one meta key whose value is in a list, like WooCommerce's order query: "any" leaves out the bin,
 // a status list matches "wc-" statuses and "trash", values compare as text without regard to case, "limit" applies.
 function wc_get_orders( $args ) {
-	global $test_orders;
-	$clause = $args['meta_query'][0];
-	$wanted = array_map( 'strtolower', array_map( 'strval', $clause['value'] ) );
+	global $test_orders, $test_ignore_meta;
+	// Like classic order storage: meta_key, meta_value and meta_compare filter; meta_query is ignored.
+	$clause = isset( $args['meta_key'] ) && ! $test_ignore_meta ? array( 'key' => $args['meta_key'], 'value' => (array) $args['meta_value'] ) : null;
+	$wanted = $clause ? array_map( 'strtolower', array_map( 'strval', $clause['value'] ) ) : array();
 	$ids = array();
 	foreach ( $test_orders as $id => $order ) {
 		$status = $order->status === 'trash' ? 'trash' : 'wc-' . $order->status;
 		if ( $args['status'] === 'any' ? $status === 'trash' : ! in_array( $status, (array) $args['status'], true ) ) {
 			continue;
 		}
-		$value = $order->get_meta( $clause['key'] );
-		if ( $value !== '' && in_array( strtolower( (string) $value ), $wanted, true ) ) {
+		$value = $clause ? $order->get_meta( $clause['key'] ) : '';
+		if ( ! $clause || ( $value !== '' && in_array( strtolower( (string) $value ), $wanted, true ) ) ) {
 			$ids[] = $id;
 		}
 	}
@@ -602,6 +604,13 @@ $test_race_after_write = function () {
 $test_orders[198]->update_status( 'processing' );
 transfer_check( $test_orders[198]->status === 'on-hold' && strpos( (string) end( $test_orders[198]->notes ), 'used on order #200' ) !== false, 'An order that lost its ID during the save goes back on hold.' );
 transfer_check( in_array( array( 'WC_Gateway_MMGWC_Transfer', 'confirm_after_save' ), $test_actions['woocommerce_order_status_changed'] ?? array(), true ), 'The check runs after every status change WooCommerce saves.' );
+
+// A store or plugin that ignores the meta filter returns unrelated orders: refuse rather than guess.
+$test_ignore_meta = true;
+transfer_check( pay( $gateway, 165, '165165165' ) === 'failure' && claim_owner( '165165165' ) === '', 'Unrelated orders from an ignored filter refuse the ID instead of matching it.' );
+transfer_check( $test_orders[165]->notes === array(), 'No unrelated order is named as the holder.' );
+$test_ignore_meta = false;
+transfer_check( pay( $gateway, 165, '165165165' ) === 'success', 'The same ID is accepted when the search works.' );
 
 // Wrong currency on the order.
 $test_orders[160] = new WC_Order( 160 );
