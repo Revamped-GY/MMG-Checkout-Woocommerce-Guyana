@@ -22,7 +22,6 @@ final class MMGWC_QR_Payments {
 
 	public static function init(): void {
 		add_action( 'parse_request', array( __CLASS__, 'maybe_handle_public_parse' ), 0 );
-		add_action( 'template_redirect', array( __CLASS__, 'maybe_handle_public' ), 0 );
 		add_filter( 'redirect_canonical', array( __CLASS__, 'disable_canonical_redirect' ), 10, 2 );
 		// Generator AJAX: privileged logged-in users only (no `nopriv`).
 		add_action( 'wp_ajax_mmgwc_qr_create_template', array( __CLASS__, 'ajax_create_template' ) );
@@ -43,30 +42,6 @@ final class MMGWC_QR_Payments {
 		add_action( 'send_headers', function() {
 			nocache_headers();
 		}, 0 );
-	}
-
-	public static function maybe_handle_public(): void {
-		if ( self::$handled ) {
-			return;
-		}
-
-		$raw = null;
-		if ( isset( $_GET['mmgwc_qr'] ) ) {
-			$raw = wp_unslash( $_GET['mmgwc_qr'] );
-		} else {
-			$qv = function_exists( 'get_query_var' ) ? get_query_var( 'mmgwc_qr' ) : '';
-			if ( $qv !== '' ) {
-				$raw = $qv;
-			}
-		}
-
-		if ( $raw === null ) {
-			return;
-		}
-
-		self::$handled = true;
-		self::maybe_mark_nocache();
-		self::handle_public_token( $raw );
 	}
 
 	public static function maybe_handle_public_parse( $wp ): void {
@@ -308,10 +283,6 @@ final class MMGWC_QR_Payments {
 		return (string) ob_get_clean();
 	}
 
-	public static function validate_template_for_admin( array $tpl ) {
-		return self::validate_template( $tpl );
-	}
-
 	public static function create_template( array $tpl, int $ttl_seconds ): string {
 		// Cryptographically random token.
 		$token = bin2hex( random_bytes( 32 ) );
@@ -385,7 +356,7 @@ final class MMGWC_QR_Payments {
 		return $order;
 	}
 
-	private static function validate_template( array $tpl ) {
+	public static function validate_template( array $tpl ) {
 		$type = isset( $tpl['type'] ) ? (string) $tpl['type'] : 'amount';
 		if ( $type === 'amount' ) {
 			$amount = isset( $tpl['amount'] ) ? (string) $tpl['amount'] : '';
@@ -553,14 +524,11 @@ final class MMGWC_QR_Payments {
 
 			$order->calculate_totals();
 
-			$order->update_meta_data( '_mmgwc_qr_token', $token );
 			$order->update_meta_data( '_mmgwc_qr_created', time() );
 
 			if ( ! self::should_use_checkout_fallback() ) {
 				$order->set_payment_method( 'mmg_checkout' );
 				$order->set_payment_method_title( 'MMG Checkout' );
-			} else {
-				$order->update_meta_data( '_mmgwc_qr_checkout_mode', 'order_pay' );
 			}
 
 			if ( $order->get_status() !== 'pending' ) {
@@ -601,27 +569,6 @@ final class MMGWC_QR_Payments {
 		return $val === 'yes';
 	}
 
-	private static function build_order_pay_url( int $order_id ): string {
-		if ( ! function_exists( 'wc_get_order' ) || ! function_exists( 'wc_get_checkout_url' ) || ! function_exists( 'wc_get_endpoint_url' ) ) {
-			return home_url( '/' );
-		}
-
-		$order = wc_get_order( $order_id );
-		if ( ! $order ) {
-			return home_url( '/' );
-		}
-
-		$base = wc_get_endpoint_url( 'order-pay', $order_id, wc_get_checkout_url() );
-
-		return add_query_arg(
-			array(
-				'pay_for_order' => 'true',
-				'key'           => $order->get_order_key(),
-			),
-			$base
-		);
-	}
-
 	private static function redirect_to_checkout_payment( int $order_id ): void {
 		$order = function_exists( 'wc_get_order' ) ? wc_get_order( $order_id ) : false;
 		if ( ! $order ) {
@@ -629,7 +576,7 @@ final class MMGWC_QR_Payments {
 			return;
 		}
 
-		$pay_url = self::build_order_pay_url( $order_id );
+		$pay_url = $order->get_checkout_payment_url();
 		self::maybe_mark_nocache();
 		wp_safe_redirect( $pay_url );
 		exit;
