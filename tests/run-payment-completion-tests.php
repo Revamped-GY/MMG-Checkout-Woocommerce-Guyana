@@ -103,6 +103,53 @@ $order->save();
 $order->update_status( 'processing' );
 check( strpos( (string) end( $T->emails ), '1000004' ) === false, 'The ID of a failed attempt is not shown on an order paid another way' );
 
+// What the customer takes to the MMG payment page.
+function sent_to_mmg( string $url ): array {
+	global $wpdb;
+	parse_str( (string) parse_url( $url, PHP_URL_QUERY ), $query );
+	$message = json_decode( MMGWC_Crypto::decrypt_oaep_sha256( MMGWC_Crypto::base64url_decode( $query['token'] ), MMGWC_Settings::get( 'live_private_key' ) ), true );
+	return array( $message, $query );
+}
+WC_Order::make( 20, array( 'total' => 1234.5 ) );
+$url = $gateway->process_payment( 20 )['redirect'];
+list( $message, $query ) = sent_to_mmg( $url );
+check( $message['amount'] === '1234.50' && $message['merchantId'] === '6000001' && $message['productDescription'] === 'Order #20' && $message['secretKey'] === 's', 'MMG gets the amount, the merchant and the order' );
+check( $message['merchantTransactionId'] === $T->orders[20]['meta']['_mmg_merchant_transaction_id'] && abs( time() - (int) $message['requestInitiationTime'] ) < 60, 'MMG gets the session that the order remembers' );
+check( strpos( $url, 'https://' ) === 0 && $query['merchantId'] === '6000001' && $query['X-Client-ID'] === 'c', 'The address names the merchant and the client' );
+check( $gateway->process_payment( 20 )['redirect'] === $url, 'A double click opens the same MMG session' );
+$T->orders[20]['total'] = 2000.0;
+$changed = $gateway->process_payment( 20 )['redirect'];
+check( sent_to_mmg( $changed )[0]['amount'] === '2000' && sent_to_mmg( $changed )[0]['merchantTransactionId'] !== $message['merchantTransactionId'], 'A changed total opens a new session with the new amount' );
+$T->orders[20]['meta']['_mmgwc_last_checkout_url_at'] -= 60;
+check( sent_to_mmg( $gateway->process_payment( 20 )['redirect'] )[0]['merchantTransactionId'] !== sent_to_mmg( $changed )[0]['merchantTransactionId'], 'A later try opens a new session, because MMG refuses a used one' );
+
+// The payment of this order was typed on an MMG transfer order that staff marked paid. The request that finds this out is cut off.
+WC_Order::make( 30, array( 'method' => 'mmg_transfer', 'meta' => array( '_mmg_transfer_transaction_id' => '1000030' ) ) );
+MMGWC_Transaction_Claim::reserve( '1000030', 30 );
+$T->orders[30]['status'] = 'processing';
+$session = hosted_order( 31 );
+$cut_save = true;
+add_action( 'woocommerce_before_order_object_save', static function ( $order ) {
+	global $cut_save, $disk, $T, $wpdb;
+	if ( $cut_save && $order->get_id() === 30 ) {
+		$disk = array( $T->orders, $wpdb->rows, $T->cron );
+		throw new Cut_Off();
+	}
+}, 1 );
+try {
+	$gateway->handle_mmg_response_for_order( wc_get_order( 31 ), callback( $session, '1000030' ) );
+} catch ( Cut_Off $e ) {
+	restart_from_disk();
+}
+$cut_save = false;
+check( MMGWC_Transaction_Claim::owner( '1000030' ) === 31 && status( 30 ) === 'processing' && status( 31 ) === 'pending', 'The request is cut off after it took the transaction and before it stopped the transfer order' );
+$wpdb->rows['mmgwc_payment_verify_lock_31'] = ( time() - 700 ) . '|old';
+foreach ( queue_keys() as $key ) {
+	do_action( 'mmgwc_process_hosted_callback', $key );
+}
+check( status( 31 ) === 'completed' && status( 30 ) === 'on-hold' && substr_count( notes( 30 ), 'paid order #31' ) === 1, 'The background check pays the order and holds the transfer order' );
+check( preg_grep( '/^mmgwc_claim_takeover_/', array_keys( $wpdb->rows ) ) === array(), 'Nothing is left to finish' );
+
 // A payment MMG confirmed never stays pending, where WooCommerce cancels it or the customer pays again.
 $session = hosted_order( 7 );
 $refuse_paid = true;
