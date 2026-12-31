@@ -284,11 +284,13 @@ final class MMGWC_Settings_Page {
 		if ( ! MMGWC_Payment_Context::can_process_currency( $currency ) ) {
 			$problems[] = array( 'text' => 'Your store uses ' . $currency . '. MMG takes GYD, so turn on conversion.', 'section' => 'currency' );
 		}
+		return array_merge( $problems, self::blocking_rate() );
+	}
+
+	/** @return array<int,array{text:string,section:string}> */
+	private static function blocking_rate(): array {
 		$rate = self::rate_problem();
-		if ( $rate !== null && $rate['blocked'] ) {
-			$problems[] = array( 'text' => $rate['text'], 'section' => 'currency' );
-		}
-		return $problems;
+		return $rate !== null && $rate['blocked'] ? array( array( 'text' => $rate['text'], 'section' => 'currency' ) ) : array();
 	}
 
 	/**
@@ -312,7 +314,7 @@ final class MMGWC_Settings_Page {
 		if ( empty( $missing ) && trim( (string) $config['credit_account_id'] ) !== '' ) {
 			$refused = MMGWC_API::refused_sign_in( $config );
 			if ( $refused === '' ) {
-				return array();
+				return self::blocking_rate();
 			}
 			$text = $refused === 'mmgwc_initiated_account_locked'
 				? 'At the last try, MMG had locked the API account. Ask MMG to unlock it.'
@@ -445,13 +447,14 @@ final class MMGWC_Settings_Page {
 		}
 		echo '</div>';
 
-		$approval = self::value( $gateway, 'initiated_enabled' ) === 'yes' ? self::approval_problems( $mode ) : array();
+		$approval_enabled = self::value( $gateway, 'initiated_enabled' ) === 'yes';
+		$approval = $approval_enabled ? self::approval_problems( $mode ) : array();
 		if ( ! empty( $approval ) ) {
 			echo '<div class="mmgwc-status is-warning"><p class="mmgwc-status-title"><span class="mmgwc-status-dot" aria-hidden="true"></span>App approval is on but not ready</p>';
-			echo '<ul><li><a href="' . esc_url( $link_base . '#approval' ) . '">' . esc_html( $approval[0]['text'] ) . '</a></li></ul></div>';
+			echo '<ul><li><a href="' . esc_url( $link_base . '#' . $approval[0]['section'] ) . '">' . esc_html( $approval[0]['text'] ) . '</a></li></ul></div>';
 		}
 
-		$rate = $enabled ? self::rate_problem() : null;
+		$rate = $enabled || $approval_enabled ? self::rate_problem() : null;
 		if ( $rate !== null && ! $rate['blocked'] ) {
 			echo '<div class="mmgwc-status is-warning"><p class="mmgwc-status-title"><span class="mmgwc-status-dot" aria-hidden="true"></span>The exchange rate is not up to date</p>';
 			echo '<ul><li><a href="' . esc_url( admin_url( 'admin.php?page=mmgwc-diagnostics' ) ) . '">' . esc_html( $rate['text'] ) . '</a></li></ul></div>';

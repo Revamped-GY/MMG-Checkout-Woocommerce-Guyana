@@ -25,7 +25,7 @@ $logs = array();
 function get_option( string $key, $default = false ) { global $options; return $options[ $key ] ?? $default; }
 function update_option( string $key, $value, $autoload = null ): bool { global $options; $options[ $key ] = $value; return true; }
 function get_transient( string $key ) { global $transients; return $transients[ $key ] ?? false; }
-function set_transient( string $key, $value, int $ttl = 0 ): bool { global $transients; $transients[ $key ] = $value; return true; }
+function set_transient( string $key, $value, int $ttl = 0 ): bool { global $transients, $ttls; $transients[ $key ] = $value; $ttls[ $key ] = $ttl; return true; }
 function apply_filters( string $hook, $value ) { return $value; }
 function wp_salt( string $scheme ): string { return 'stored-' . $scheme; }
 $requests = 0;
@@ -89,6 +89,7 @@ try {
 	security_check( false, 'A failed rate is not a rate.' );
 } catch ( RuntimeException $exception ) {
 	security_check( $requests === $before, 'The next customer does not wait for a feed that just failed.' );
+	security_check( $ttls['mmgwc_fx_usd_gyd'] <= 2 * MINUTE_IN_SECONDS, 'The feed is asked again soon while nobody can pay.' );
 }
 security_check( ( MMGWC_FX::problem( 'USD' )['blocked'] ?? null ) === true, 'The store is told that customers cannot pay without a rate.' );
 $options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - 2 * DAY_IN_SECONDS;
@@ -97,6 +98,14 @@ $options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - HOUR_IN_SECONDS;
 security_check( feed_rate( 0.0 ) === 160.0 && MMGWC_FX::problem( 'USD' ) === null, 'A short fault of the feed is not reported.' );
 $options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - 2 * DAY_IN_SECONDS;
 security_check( feed_rate( 161.0 ) === 161.0 && MMGWC_FX::problem( 'USD' ) === null && $options['mmgwc_fx_failed'] === array(), 'The warning goes away with the next good rate.' );
+$options['mmgwc_fx_failed'] = array( 'usd' => time() );
+$transients = array();
+MMGWC_FX::retry_failed( 'USD' );
+security_check( $options['mmgwc_fx_failed'] === array(), 'The daily job clears the warning of a store without customers.' );
+$before = $requests;
+$transients = array();
+MMGWC_FX::retry_failed( 'USD' );
+security_check( $requests === $before, 'The daily job does not ask the feed when nothing failed.' );
 $options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - 400 * DAY_IN_SECONDS;
 security_check( feed_rate( 260.0 ) === 260.0, 'A rate that was last used more than 30 days ago does not block the currency.' );
 security_check( feed_rate( 230.0, 'eur' ) === 230.0, 'Other currencies use the general limits.' );

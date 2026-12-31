@@ -108,7 +108,7 @@ class WooCommerce { public $session = null; public $customer = null; public $car
 function WC() { static $w; return $w ?? ( $w = new WooCommerce() ); }
 class Test_Log { function __call( $l, $a ) { global $T; $T->log[] = "$l: {$a[0]}"; } }
 function wc_get_logger() { return new Test_Log(); }
-function get_woocommerce_currency() { return 'GYD'; }
+function get_woocommerce_currency() { global $T; return $T->currency ?? 'GYD'; }
 function wc_get_is_paid_statuses() { return array( 'processing', 'completed' ); }
 function wc_get_order_statuses() { return array( 'wc-pending' => 'Pending payment', 'wc-processing' => 'Processing', 'wc-on-hold' => 'On hold', 'wc-completed' => 'Completed', 'wc-cancelled' => 'Cancelled', 'wc-refunded' => 'Refunded', 'wc-failed' => 'Failed' ); }
 function wc_format_decimal( $v, $d = 2 ) { return number_format( (float) $v, $d, '.', '' ); }

@@ -166,10 +166,22 @@ final class MMGWC_FX {
 
 		$message = 'Could not fetch exchange rate for ' . strtoupper( $from ) . ' to GYD. ' . $last_error;
 		if ( ! $force_refresh ) {
-			// The next customers get the answer at once instead of waiting for the feed.
-			set_transient( $cache_key, array( 'failed' => $message ), 15 * MINUTE_IN_SECONDS );
+			// The next customers get the answer at once instead of waiting for the feed. Nobody can pay, so ask again soon.
+			set_transient( $cache_key, array( 'failed' => $message ), 2 * MINUTE_IN_SECONDS );
 		}
 		throw new RuntimeException( $message );
+	}
+
+	/** Without this, a store without customers would keep showing the warning after the feed works again. */
+	public static function retry_failed( string $currency ): void {
+		$failed = get_option( self::FAILED_OPTION, array() );
+		if ( is_array( $failed ) && isset( $failed[ strtolower( trim( $currency ) ) ] ) ) {
+			try {
+				self::get_rate_to_gyd( $currency );
+			} catch ( RuntimeException $exception ) {
+				MMGWC_Logger::warning( 'The exchange rate could not be updated', array( 'reason' => $exception->getMessage() ) );
+			}
+		}
 	}
 
 	private static function mark_failed( string $from, bool $failed ): void {

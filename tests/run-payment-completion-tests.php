@@ -267,6 +267,19 @@ $sign_in = 200;
 MMGWC_API::get_resource_token( $config );
 check( $problems() === '', 'A successful sign-in clears it' );
 
+// A store that sells in US dollars and offers app approval only.
+$T->currency = 'USD';
+$settings = $wpdb->rows['woocommerce_mmg_checkout_settings'];
+$wpdb->rows['woocommerce_mmg_checkout_settings'] = array_merge( $settings, array( 'enabled' => 'no', 'currency_conversion' => 'yes' ) );
+$wpdb->rows['mmgwc_fx_failed'] = array( 'usd' => time() );
+$wpdb->rows['mmgwc_fx_last_good'] = array( 'usd' => array( 'rate' => 209.0, 'fetched_at' => time() - 2 * DAY_IN_SECONDS ) );
+$shown = static function (): string { ob_start(); MMGWC_Admin::configuration_notice(); return (string) ob_get_clean(); };
+check( strpos( $shown(), 'old exchange rate' ) !== false && $problems() === '', 'It is told about an old rate' );
+$wpdb->rows['mmgwc_fx_last_good']['usd']['fetched_at'] -= 9 * DAY_IN_SECONDS;
+check( strpos( $problems(), 'no recent exchange rate for USD' ) !== false && strpos( $shown(), 'Customers cannot use MMG app approval' ) !== false, 'It is told that customers cannot pay without a rate' );
+$T->currency = 'GYD';
+$wpdb->rows['woocommerce_mmg_checkout_settings'] = $settings;
+
 if ( $failures > 0 ) {
 	exit( 1 );
 }
