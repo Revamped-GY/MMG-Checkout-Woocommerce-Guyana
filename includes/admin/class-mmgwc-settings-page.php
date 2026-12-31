@@ -388,8 +388,13 @@ final class MMGWC_Settings_Page {
 
 		if ( ! $enabled ) {
 			$tone = 'off';
-			$title = 'MMG is off';
-			$text = 'Customers do not see MMG at checkout.';
+			$transfer = get_option( 'woocommerce_mmg_transfer_settings', array() );
+			$others = array_filter( array(
+				self::value( $gateway, 'initiated_enabled' ) === 'yes' ? 'app approval' : '',
+				is_array( $transfer ) && ( $transfer['enabled'] ?? '' ) === 'yes' ? 'MMG transfer' : '',
+			) );
+			$title = empty( $others ) ? 'MMG is off' : 'The MMG payment page is off';
+			$text = empty( $others ) ? 'Customers do not see MMG at checkout.' : 'Still turned on: ' . implode( ' and ', $others ) . '.';
 		} elseif ( ! empty( $problems ) ) {
 			$tone = 'warning';
 			$title = 'MMG is on but not ready';
