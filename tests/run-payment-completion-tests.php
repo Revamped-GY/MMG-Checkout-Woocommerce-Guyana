@@ -255,6 +255,27 @@ check( MMGWC_Initiated_Payments::check_order( 12 )['state'] === 'pending', 'The 
 $wpdb->rows['mmgwc_payment_verify_lock_12'] = ( time() - 700 ) . '|old';
 check( MMGWC_Initiated_Payments::check_order( 12, false, true )['state'] === 'review' && strpos( notes( 12 ), 'interrupted' ) !== false, 'Afterwards the store is asked to review it' );
 
+// The order that holds the transaction ID of an approved request cannot be read.
+WC_Order::make( 13, array( 'method' => 'mmg_initiated' ) );
+$T->transients = array();
+MMGWC_Initiated_Payments::start( wc_get_order( 13 ), '6123459' );
+$T->orders[13]['meta']['_mmg_initiated_reference'] = '1000013';
+MMGWC_Transaction_Claim::reserve( '1000013', 38 );
+$check = static function (): string {
+	global $wpdb;
+	$wpdb->last_error = 'Lost connection';
+	try {
+		return MMGWC_Initiated_Payments::check_order( 13, false, true )['state'];
+	} catch ( RuntimeException $e ) {
+		return 'again';
+	} finally {
+		$wpdb->last_error = '';
+	}
+};
+check( $check() === 'again' && isset( $wpdb->rows['mmgwc_initiated_pending_13'] ), 'The payment is checked again' );
+$T->orders[13]['meta']['_mmg_initiated_expires_at'] = time() - 7 * DAY_IN_SECONDS;
+check( $check() === 'review' && ! isset( $wpdb->rows['mmgwc_initiated_pending_13'] ) && strpos( notes( 13 ), 'could not be read' ) !== false, 'After the approval window staff are asked to review it' );
+
 // The API sign-in.
 $config = MMGWC_Settings::get_config( 'live' );
 $problems = static function (): string { return implode( ' ', array_column( MMGWC_Settings_Page::approval_problems( 'live' ), 'text' ) ); };
