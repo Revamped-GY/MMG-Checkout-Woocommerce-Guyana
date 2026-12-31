@@ -39,6 +39,7 @@ Subscriptions
 
 - The payment link in reminders works in plain text email, and the amount and due date are right.
 - A paid renewal counts when its product was switched off or deleted.
+- A refunded renewal has a note with the earlier due date, so staff can correct it.
 - Cancelling a subscription closes its open renewal order. A cancelled subscription sends no reminders, takes no payment and can be resumed.
 - New products show the store's own subscription defaults, and a grace period of 0 days can be set.
 - The subscriber export holds every subscriber. It stopped at 2,000.
@@ -48,6 +49,7 @@ QR payments
 
 - QR codes for links over 106 characters can be scanned.
 - On a link that takes many payments, each customer gets their own order. Two customers who opened it before either had paid shared one. A cookie that lasts a day tells them apart. A link keeps at most 20 orders open, and an order that nobody used for an hour goes to the next customer.
+- Two customers who open a link that takes one payment at the same moment get the same order.
 - An order that staff still check no longer blocks the next customer of such a link.
 - Every open link stays in the list, and a deleted link stays deleted.
 - A link for a product that is no longer sold tells the customer to contact the store.

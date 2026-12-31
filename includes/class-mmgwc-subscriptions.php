@@ -12,6 +12,7 @@ final class MMGWC_Subscriptions {
 		// Track paid orders to create / update subscriber records.
 		add_action( 'woocommerce_order_status_processing', array( __CLASS__, 'handle_paid_order' ), 20, 1 );
 		add_action( 'woocommerce_order_status_completed', array( __CLASS__, 'handle_paid_order' ), 20, 1 );
+		add_action( 'woocommerce_order_status_refunded', array( __CLASS__, 'note_refunded_renewal' ), 20, 1 );
 
 		// Cron for reminders.
 		add_action( self::CRON_HOOK, array( __CLASS__, 'run_cron' ) );
@@ -294,9 +295,14 @@ final class MMGWC_Subscriptions {
 				$period_start = max( $paid_dt, (string) $renewed['next_due'] );
 			}
 			$next_due = self::add_interval( $period_start, $config['interval_type'], $config['interval_count'] );
-			if ( $renews && absint( $renewed['last_order_id'] ) === $order_id ) {
+			$meta = $renews ? self::meta_get( $renewed ) : array();
+			$counted = array_map( 'absint', (array) ( $meta['renewals'] ?? array() ) );
+			if ( $renews && ( in_array( $order_id, $counted, true ) || absint( $renewed['last_order_id'] ) === $order_id ) ) {
 				// This order already moved the due date.
 				$next_due = (string) $renewed['next_due'];
+			} elseif ( $renews ) {
+				$meta['renewals'] = array_slice( array_merge( $counted, array( $order_id ) ), -20 );
+				$order->update_meta_data( MMGWC_META_SUBSCRIPTION_PREVIOUS_DUE, (string) $renewed['next_due'] );
 			}
 
 			$saved = self::upsert_subscription( array(
@@ -320,6 +326,7 @@ final class MMGWC_Subscriptions {
 				'last_txn_id'        => $txn_id,
 				'attempts'           => 0,
 				'missed_cycles'      => 0,
+				'meta'               => $renews ? wp_json_encode( $meta ) : null,
 			) ) && $saved;
 		}
 
@@ -337,6 +344,17 @@ final class MMGWC_Subscriptions {
 		$order->save();
 
 		self::close_other_renewal_order( $order );
+	}
+
+	/**
+	 * A refund does not move the due date back, because the store may refund as a favour.
+	 */
+	public static function note_refunded_renewal( int $order_id ): void {
+		$order = wc_get_order( $order_id );
+		$previous = $order ? (string) $order->get_meta( MMGWC_META_SUBSCRIPTION_PREVIOUS_DUE ) : '';
+		if ( $previous !== '' ) {
+			$order->add_order_note( 'This order renewed a subscription that was due on ' . date_i18n( 'F j, Y', strtotime( $previous ) ) . '. The refund did not change the next due date. Correct it under MMG, Subscriptions if the customer has not paid for this period.' );
+		}
 	}
 
 	/**
@@ -475,6 +493,7 @@ private static function compute_missed_cycles( string $due_mysql, string $today_
 			'last_txn_id'           => isset( $data['last_txn_id'] ) ? sanitize_text_field( (string) $data['last_txn_id'] ) : null,
 			'attempts'              => isset( $data['attempts'] ) ? max( 0, absint( $data['attempts'] ) ) : null,
 			'missed_cycles'         => isset( $data['missed_cycles'] ) ? max( 0, absint( $data['missed_cycles'] ) ) : null,
+			'meta'                  => $data['meta'] ?? null,
 			'updated_at'           => $now,
 		);
 
