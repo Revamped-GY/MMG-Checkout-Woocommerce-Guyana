@@ -137,7 +137,11 @@ final class MMGWC_Importer {
 		echo '<p class="mmgwc-hint"><code>creditParty.accountid</code> uses <code>x-wss-mid</code> unless the settings already hold a different credit account.</p>';
 		echo '</details>';
 
-		echo '<div class="mmgwc-field"><label class="mmgwc-checkline"><input type="checkbox" name="mmgwc_set_active_mode" value="1" /><span><strong>Switch the store to the ' . esc_html( $short ) . ' account</strong>After importing, MMG checkout uses this account.</span></label></div>';
+		if ( defined( 'MMGWC_MODE' ) ) {
+			echo '<p class="mmgwc-hint">Importing does not switch the store to this account. <code>MMGWC_MODE</code> in <code>wp-config.php</code> sets which account it uses.</p>';
+		} else {
+			echo '<div class="mmgwc-field"><label class="mmgwc-checkline"><input type="checkbox" name="mmgwc_set_active_mode" value="1" /><span><strong>Switch the store to the ' . esc_html( $short ) . ' account</strong>After importing, MMG checkout uses this account.</span></label></div>';
+		}
 
 		echo '<div class="mmgwc-form-actions"><button type="submit" class="button button-primary" name="mmgwc_import_submit" value="1">Import ' . esc_html( $short ) . ' account</button></div>';
 		echo '</form>';
