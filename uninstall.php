@@ -5,7 +5,8 @@
  * Runs when the user deletes (not just deactivates) the plugin.
  * Cleans up plugin data: options, feature flags, version marker, cached transients,
  * the subscriptions table, and any scheduled cron events. Order meta is left intact
- * so the store keeps its MMG payment audit history even after uninstall.
+ * so the store keeps its MMG payment audit history even after uninstall. The subscription
+ * settings of each product also stay, so a new installation finds them again.
  */
 
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
@@ -42,7 +43,7 @@ function mmgwc_uninstall_site(): void {
 		delete_site_option( $opt );
 	}
 
-	foreach ( array( 'mmgwc_update_info_v4', 'mmgwc_update_info_v5', 'mmgwc_update_failed' ) as $name ) {
+	foreach ( array( 'mmgwc_update_info_v4', 'mmgwc_update_info_v5', 'mmgwc_update_failed', 'mmgwc_update_warned' ) as $name ) {
 		delete_site_transient( $name );
 	}
 

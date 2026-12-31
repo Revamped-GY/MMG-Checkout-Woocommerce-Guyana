@@ -164,6 +164,10 @@ class MMGWC_Updater {
             set_site_transient( self::$cache_key, $info, self::$cache_ttl );
         } else {
             set_site_transient( self::$failed_key, 1, 15 * MINUTE_IN_SECONDS );
+            if ( function_exists( 'wc_get_logger' ) && ! get_site_transient( 'mmgwc_update_warned' ) ) {
+                set_site_transient( 'mmgwc_update_warned', 1, DAY_IN_SECONDS );
+                MMGWC_Logger::warning( 'The check for a new version found no release that can be verified. Updates are not offered until it succeeds. The host may block api.github.com.' );
+            }
         }
 
         return $info;
