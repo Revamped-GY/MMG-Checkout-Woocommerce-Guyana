@@ -2,6 +2,22 @@
 
 All notable changes to MMG Checkout for WooCommerce are recorded here. The format follows Keep a Changelog and the project follows Semantic Versioning.
 
+## [2.21.1] - 2026-12-31
+
+### Added
+
+- Stores that convert to GYD are told when the exchange rate could not be updated for more than a day, and until when customers can still pay with MMG. After that, Settings says that customers cannot pay with MMG.
+
+### Changed
+
+- QR links are saved in the database as well as in the cache. A link keeps working when the store or a plugin empties the cache. Links that are still in the cache are saved during the update.
+- When there is no usable exchange rate, the feed is asked again after 15 minutes and not at every checkout.
+
+### Fixed
+
+- An MMG transfer order whose payment belongs to another order goes on hold, also when the request that found this out was cut off.
+- A short database fault no longer lets a new order take over the MMG transaction ID of an existing order.
+
 ## [2.21.0] - 2026-12-31
 
 ### Changed

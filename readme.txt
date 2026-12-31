@@ -4,7 +4,7 @@ Tags: mmg, guyana, payment gateway, mobile money, woocommerce
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.21.0
+Stable tag: 2.21.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -80,6 +80,13 @@ Yes. Turn on conversion under Settings → Currency. The order is charged in Guy
 Keys and passwords are encrypted in your WordPress database. You can also set them in wp-config.php. They are never written to the logs.
 
 == Changelog ==
+
+= 2.21.1 =
+
+* QR links keep working when the store or its cache plugin empties the cache.
+* Stores that convert to GYD get a warning when the exchange rate cannot be updated, before customers can no longer pay with MMG.
+* Fixed: an MMG transfer order whose payment belongs to another order goes on hold, even when the request that found this out was cut off.
+* Fixed: a short database fault no longer lets a new order use the MMG transaction ID of an existing order.
 
 = 2.21.0 =
 
@@ -182,6 +189,9 @@ Keys and passwords are encrypted in your WordPress database. You can also set th
 Older versions are listed in the [full changelog](https://github.com/Revamped-GY/MMG-Checkout-Woocommerce-Guyana/blob/main/CHANGELOG.md).
 
 == Upgrade Notice ==
+
+= 2.21.1 =
+QR links outlive an emptied cache, and stores that convert to GYD are warned about an old exchange rate. Your settings are kept.
 
 = 2.21.0 =
 Fixes the order screen, subscription payment links and payments whose confirmation was cut off. Totals in Analytics now count all MMG methods. Your settings are kept.
