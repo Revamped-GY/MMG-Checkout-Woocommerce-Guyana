@@ -380,7 +380,7 @@ final class MMGWC_Menu {
 		echo '<li>Share the link or the QR code with the customer.</li>';
 		echo '<li>The customer pays on MMG and the order is marked paid here.</li>';
 		echo '</ol>';
-		echo '<p class="mmgwc-hint">You can also place a payment button on any page with a shortcode:</p>';
+		echo '<p class="mmgwc-hint">This shortcode shows signed-in store managers the same form on a page. Customers see nothing there:</p>';
 		echo '<pre class="mmgwc-code">[mmgwc_qr_pay type="amount" label="Pay with MMG" amount="5000" auto_redirect="no" show_qr="yes"]</pre>';
 		echo '</section>';
 

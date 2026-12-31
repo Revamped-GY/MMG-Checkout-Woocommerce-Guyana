@@ -231,7 +231,7 @@ final class MMGWC_QR_Payments_Admin {
 		}
 		echo '</section>';
 
-		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Payment buttons on your pages</h2><p>Add one of these shortcodes to a page or post to show a pay button and QR code.</p></div></div>';
+		echo '<section class="mmgwc-card"><div class="mmgwc-card-head"><div><h2>Link generator on a page</h2><p>These shortcodes show store managers a form that makes payment links. Customers see nothing there. To let customers pay from a page, add a button with the link of a QR payment. A link lasts 30 days at most.</p></div></div>';
 		echo '<p class="mmgwc-hint">For a set amount:</p>';
 		echo '<pre class="mmgwc-code">[mmgwc_qr_pay type="amount" label="Pay with MMG" amount="5000" auto_redirect="no" show_qr="yes"]</pre>';
 		echo '<p class="mmgwc-hint">For a product:</p>';
