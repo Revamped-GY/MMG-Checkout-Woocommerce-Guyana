@@ -25,7 +25,8 @@ if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
 	exit 1
 fi
 
-bash bin/test.sh --all
+# Set MMGWC_TEST_COMMAND to run the tests on another machine.
+bash -c "${MMGWC_TEST_COMMAND:-bash bin/test.sh --all}"
 bash bin/build.sh
 
 name="mmg-checkout-woocommerce-v${version}.zip"
