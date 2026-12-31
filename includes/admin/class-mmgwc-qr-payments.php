@@ -47,7 +47,7 @@ final class MMGWC_QR_Payments_Admin {
 			'expires_at'   => time() + ( DAY_IN_SECONDS * $expires_days ),
 		);
 
-		$valid = MMGWC_QR_Payments::validate_template_for_admin( $tpl );
+		$valid = MMGWC_QR_Payments::validate_template( $tpl );
 		if ( is_wp_error( $valid ) ) {
 			wp_safe_redirect( admin_url( 'admin.php?page=mmgwc-qr-payments&notice=error&msg=' . rawurlencode( $valid->get_error_message() ) ) );
 			exit;
