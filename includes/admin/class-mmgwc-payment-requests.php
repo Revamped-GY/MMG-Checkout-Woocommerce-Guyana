@@ -223,6 +223,10 @@ final class MMGWC_Payment_Requests {
 		$notice = isset( $_GET['mmgwc_notice'] ) ? sanitize_key( wp_unslash( $_GET['mmgwc_notice'] ) ) : '';
 		if ( $notice === 'missing_email' ) {
 			echo '<div class="notice notice-error"><p>Choose a customer or enter the customer\'s email address.</p></div>';
+		} elseif ( $notice === 'nothing_to_pay' ) {
+			echo '<div class="notice notice-error"><p>No request was created, because there is nothing to pay. Add a published product or a custom item with an amount.</p></div>';
+		} elseif ( $notice === 'products_left_out' ) {
+			echo '<div class="notice notice-warning"><p>One or more products were left out, because they are not published. Check the total before you send the request.</p></div>';
 		}
 
 		if ( $order instanceof WC_Order ) {
@@ -289,7 +293,7 @@ final class MMGWC_Payment_Requests {
 		echo '<div class="mmgwc-field"><label class="mmgwc-checkline"><input type="checkbox" name="lock_prices" value="yes" checked /><span><strong>Keep these prices</strong>The invoice keeps today\'s product prices even if you change them later. Recommended.</span></label></div>';
 		echo '</section>';
 
-		echo '<div class="mmgwc-form-actions"><button class="button button-primary">Create payment request</button><a class="button" href="' . esc_url( $list_url ) . '">Cancel</a></div>';
+		echo '<div class="mmgwc-form-actions"><button class="button button-primary" data-mmgwc-once>Create payment request</button><a class="button" href="' . esc_url( $list_url ) . '">Cancel</a></div>';
 		echo '</form>';
 		echo '</div>';
 	}
@@ -355,6 +359,7 @@ final class MMGWC_Payment_Requests {
 		}
 
 		// Add product line items.
+		$left_out = 0;
 		foreach ( $products as $row ) {
 			if ( ! is_array( $row ) ) {
 				continue;
@@ -366,10 +371,12 @@ final class MMGWC_Payment_Requests {
 			}
 			$product = wc_get_product( $product_id );
 			if ( ! $product ) {
+				$left_out++;
 				continue;
 			}
 			// Only allow published products in payment requests. Drafts/private/trash are skipped.
 			if ( $product->get_status() !== 'publish' ) {
+				$left_out++;
 				continue;
 			}
 			$order->add_product( $product, $qty );
@@ -428,12 +435,18 @@ final class MMGWC_Payment_Requests {
 		$order->set_created_via( 'mmg_payment_request' );
 
 		$order->calculate_totals( true );
+		if ( (float) $order->get_total() <= 0 ) {
+			$order->delete( true );
+			wp_safe_redirect( add_query_arg( array( 'page' => 'mmgwc-payment-request-create', 'mmgwc_notice' => 'nothing_to_pay' ), admin_url( 'admin.php' ) ) );
+			exit;
+		}
 		$order->save();
 
 		$redirect = add_query_arg(
 			array(
 				'page'             => 'mmgwc-payment-request-create',
 				'created_order_id' => $order->get_id(),
+				'mmgwc_notice'     => $left_out > 0 ? 'products_left_out' : false,
 			),
 			admin_url( 'admin.php' )
 		);
