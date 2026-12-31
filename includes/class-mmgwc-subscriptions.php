@@ -250,6 +250,7 @@ final class MMGWC_Subscriptions {
 		$txn_id = (string) $order->get_meta( MMGWC_META_TXN_ID );
 
 		$renewed = (string) $order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) === 'yes' ? self::get_subscription( absint( $order->get_meta( MMGWC_META_SUBSCRIPTION_ID ) ) ) : null;
+		$saved = true;
 		foreach ( $order->get_items() as $item_id => $item ) {
 			if ( ! is_a( $item, 'WC_Order_Item_Product' ) ) {
 				continue;
@@ -287,7 +288,7 @@ final class MMGWC_Subscriptions {
 
 			$next_due = self::add_interval( $paid_dt, $config['interval_type'], $config['interval_count'] );
 
-			self::upsert_subscription( array(
+			$saved = self::upsert_subscription( array(
 				'subscription_id'   => (string) $order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) === 'yes' ? absint( $order->get_meta( MMGWC_META_SUBSCRIPTION_ID ) ) : 0,
 				'user_id'           => $customer_id,
 				'email'             => $email,
@@ -308,7 +309,13 @@ final class MMGWC_Subscriptions {
 				'last_txn_id'        => $txn_id,
 				'attempts'           => 0,
 				'missed_cycles'      => 0,
-			) );
+			) ) && $saved;
+		}
+
+		if ( ! $saved ) {
+			MMGWC_Logger::error( 'Subscription could not be saved', array( 'order_id' => $order_id ) );
+			$order->add_order_note( 'This order is paid, but its subscription could not be saved. Check the store database, then set the order to Pending payment and back.' );
+			return;
 		}
 
 		if ( is_array( $renewed ) && (string) $renewed['status'] === 'cancelled' ) {
@@ -397,7 +404,7 @@ private static function compute_missed_cycles( string $due_mysql, string $today_
 
 	return max( 0, (int) $missed );
 }
-	private static function upsert_subscription( array $data ): void {
+	private static function upsert_subscription( array $data ): bool {
 		global $wpdb;
 
 		$table = self::table_name();
@@ -409,7 +416,7 @@ private static function compute_missed_cycles( string $due_mysql, string $today_
 		$variation_id = absint( $data['variation_id'] ?? 0 );
 
 		if ( $email === '' || $product_id <= 0 ) {
-			return;
+			return true;
 		}
 
 		$existing = null;
@@ -485,11 +492,16 @@ private static function compute_missed_cycles( string $due_mysql, string $today_
 		}
 
 		if ( $existing ) {
-			$wpdb->update( $table, $fields, array( 'id' => absint( $existing->id ) ) );
-		} else {
-			$fields['created_at'] = $now;
-			$wpdb->insert( $table, $fields );
+			// Zero changed rows is not a failure.
+			return $wpdb->update( $table, $fields, array( 'id' => absint( $existing->id ) ) ) !== false;
 		}
+		$fields['created_at'] = $now;
+		if ( $wpdb->insert( $table, $fields ) !== false ) {
+			return true;
+		}
+		// A restored database can lack the table.
+		self::maybe_create_table();
+		return $wpdb->insert( $table, $fields ) !== false;
 	}
 
 	
