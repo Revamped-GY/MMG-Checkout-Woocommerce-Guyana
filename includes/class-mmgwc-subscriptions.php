@@ -862,7 +862,7 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 		}
 
 		$due = isset( $sub['next_due'] ) ? (string) $sub['next_due'] : '';
-		$due_date = $due !== '' ? wp_date( 'F j, Y', strtotime( $due ) ) : '';
+		$due_date = $due !== '' ? date_i18n( 'F j, Y', strtotime( $due ) ) : '';
 
 		$amount = wc_price( $order->get_total(), array( 'currency' => $order->get_currency() ) );
 
