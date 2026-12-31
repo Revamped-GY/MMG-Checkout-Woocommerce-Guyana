@@ -296,7 +296,14 @@ final class MMGWC_Settings_Page {
 		$config = MMGWC_Settings::get_config( $mode );
 		$missing = MMGWC_Payment_Verifier::missing_api_fields( $config );
 		if ( empty( $missing ) && trim( (string) $config['credit_account_id'] ) !== '' ) {
-			return array();
+			$refused = MMGWC_API::refused_sign_in( $config );
+			if ( $refused === '' ) {
+				return array();
+			}
+			$text = $refused === 'mmgwc_initiated_account_locked'
+				? 'At the last try, MMG had locked the API account. Ask MMG to unlock it.'
+				: 'At the last try, MMG refused the API sign-in. Check the API password with MMG.';
+			return array( array( 'text' => $text, 'section' => 'approval' ) );
 		}
 		return array( array( 'text' => 'Complete the ' . ( $mode === 'live' ? 'Live' : 'Test' ) . ' Merchant Initiated API details for app approval.', 'section' => 'approval' ) );
 	}

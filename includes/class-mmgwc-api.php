@@ -86,6 +86,7 @@ final class MMGWC_API {
 		}
 
 		$expires_in = isset( $data['expires_in'] ) && is_numeric( $data['expires_in'] ) ? (int) $data['expires_in'] : 120;
+		self::remember_refusal( $config, '' );
 		$ttl = min( self::DEFAULT_TOKEN_TTL, $expires_in - 30 );
 		if ( $ttl >= 5 ) {
 			set_transient( $cache_key, $token, $ttl );
@@ -290,6 +291,18 @@ final class MMGWC_API {
 		return is_string( $reason ) ? $reason : '';
 	}
 
+	/** The last sign-in MMG refused with these details, until one succeeds. */
+	public static function refused_sign_in( array $config ): string {
+		$saved = get_option( 'mmgwc_sign_in_refused', array() );
+		return is_array( $saved ) ? (string) ( $saved[ self::token_cache_key( $config ) ] ?? '' ) : '';
+	}
+
+	private static function remember_refusal( array $config, string $reason ): void {
+		if ( self::refused_sign_in( $config ) !== $reason ) {
+			update_option( 'mmgwc_sign_in_refused', $reason === '' ? array() : array( self::token_cache_key( $config ) => $reason ), false );
+		}
+	}
+
 	private static function record_token_failure( int $http_code, $data, array $config ): void {
 		$status_code = self::scalar_string( is_array( $data ) ? ( $data['statusCode'] ?? '' ) : '' );
 		$message = strtoupper( self::scalar_string( is_array( $data ) ? ( $data['message'] ?? '' ) : '' ) );
@@ -304,6 +317,7 @@ final class MMGWC_API {
 
 		if ( self::$last_token_error_code !== 'mmgwc_initiated_authentication_failed' ) {
 			set_transient( self::token_cache_key( $config ) . '_pause', self::$last_token_error_code, self::SIGN_IN_PAUSE );
+			self::remember_refusal( $config, self::$last_token_error_code );
 		}
 
 		$safe_status = preg_replace( '/[^A-Za-z0-9_.-]/', '', $status_code ) ?? '';

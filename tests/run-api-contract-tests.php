@@ -33,6 +33,8 @@ function wp_json_encode( $value ): string { return (string) json_encode( $value 
 function add_query_arg( array $args, string $url ): string { return $url . ( strpos( $url, '?' ) === false ? '?' : '&' ) . http_build_query( $args ); }
 function get_transient( string $key ) { return $GLOBALS['mmgwc_api_transients'][ $key ] ?? false; }
 function set_transient( string $key, $value, int $ttl ): bool { $GLOBALS['mmgwc_api_transients'][ $key ] = $value; return true; }
+function get_option( string $key, $default = false ) { return $GLOBALS['mmgwc_api_options'][ $key ] ?? $default; }
+function update_option( string $key, $value, $autoload = null ): bool { $GLOBALS['mmgwc_api_options'][ $key ] = $value; return true; }
 function delete_transient( string $key ): bool { unset( $GLOBALS['mmgwc_api_transients'][ $key ] ); return true; }
 function wp_safe_remote_post( string $url, array $args ) {
 	$GLOBALS['mmgwc_api_requests'][] = array( 'method' => 'POST', 'url' => $url, 'args' => $args );
