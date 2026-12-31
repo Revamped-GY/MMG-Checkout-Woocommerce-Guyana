@@ -61,6 +61,7 @@ final class MMGWC_Maintenance {
 			return;
 		}
 		MMGWC_Transaction_Claim::finish_open_takeovers();
+		MMGWC_FX::retry_failed( (string) get_woocommerce_currency() );
 	}
 
 	public static function rotate_logs(): void {

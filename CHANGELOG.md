@@ -11,7 +11,7 @@ All notable changes to MMG Checkout for WooCommerce are recorded here. The forma
 ### Changed
 
 - QR links are saved in the database as well as in the cache. A link keeps working when the store or a plugin empties the cache. Links that are still in the cache are saved during the update.
-- When there is no usable exchange rate, the feed is asked again after 15 minutes and not at every checkout.
+- When there is no usable exchange rate, the feed is asked again after two minutes and not at every checkout.
 
 ### Fixed
 
