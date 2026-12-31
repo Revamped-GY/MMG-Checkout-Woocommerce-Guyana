@@ -955,6 +955,7 @@ private function maybe_migrate_checkout_urls(): void {
 		add_action( 'woocommerce_admin_order_data_after_billing_address', array( __CLASS__, 'admin_display_mmg_meta' ) );
 		add_action( 'woocommerce_order_details_after_order_table', array( __CLASS__, 'frontend_display_mmg_meta' ) );
 		add_action( 'woocommerce_email_after_order_table', array( __CLASS__, 'email_display_mmg_meta' ), 10, 4 );
+		add_filter( 'woocommerce_cancel_unpaid_order', array( __CLASS__, 'keep_order_with_open_callback' ), 20, 2 );
 		add_action( self::HOSTED_CALLBACK_HOOK, array( __CLASS__, 'process_queued_callback' ), 10, 1 );
 		if ( (string) get_option( self::HOSTED_CALLBACK_QUEUE_MARKER, 'no' ) === 'yes' ) {
 			add_action( 'init', array( __CLASS__, 'recover_in_background' ), 1 );
@@ -1179,7 +1180,12 @@ private function maybe_migrate_checkout_urls(): void {
 		}
 	}
 
-	private function queue_hosted_callback( int $order_id, array $response ): bool {
+	/**
+	 * Store MMG's response for a background check.
+	 *
+	 * @return string|false The queue key, or false when it could not be stored.
+	 */
+	private function queue_hosted_callback( int $order_id, array $response, int $delay = 10 ) {
 		$record = MMGWC_Payment_Verifier::callback_record( $response );
 		$mode = isset( $response['_mmgwc_decrypted_mode'] ) && is_scalar( $response['_mmgwc_decrypted_mode'] )
 			? trim( (string) $response['_mmgwc_decrypted_mode'] )
@@ -1201,7 +1207,7 @@ private function maybe_migrate_checkout_urls(): void {
 				'processing_failures' => 0,
 				'deferrals' => 0,
 				'last_error' => '',
-				'next_attempt_at' => time() + 10,
+				'next_attempt_at' => time() + $delay,
 			),
 			JSON_UNESCAPED_SLASHES
 		);
@@ -1218,8 +1224,8 @@ private function maybe_migrate_checkout_urls(): void {
 		if ( ! $reserved && MMGWC_Atomic_Option::reserved_value( $key ) === null ) {
 			return false;
 		}
-		self::schedule_queued_callback( $key );
-		return true;
+		self::schedule_queued_callback( $key, $delay );
+		return $key;
 	}
 
 	/**
@@ -1230,7 +1236,7 @@ private function maybe_migrate_checkout_urls(): void {
 		$merchant_transaction_id = self::response_merchant_transaction_id( $response );
 		$session = self::hosted_session_context( $merchant_transaction_id );
 		return is_array( $session ) && (int) ( $session['order_id'] ?? 0 ) > 0
-			? $this->queue_hosted_callback( (int) $session['order_id'], $response )
+			? (bool) $this->queue_hosted_callback( (int) $session['order_id'], $response )
 			: false;
 	}
 
@@ -1377,7 +1383,41 @@ private function maybe_migrate_checkout_urls(): void {
 		return $this->get_return_url( $order );
 	}
 
+	/** An order whose callback is still queued is not unpaid. */
+	public static function keep_order_with_open_callback( $cancel, $order ) {
+		if ( ! $cancel || ! $order instanceof WC_Order || (string) get_option( self::HOSTED_CALLBACK_QUEUE_MARKER, 'no' ) !== 'yes' ) {
+			return $cancel;
+		}
+		foreach ( (array) MMGWC_Atomic_Option::keys_with_prefix( self::HOSTED_CALLBACK_PREFIX, 100 ) as $key ) {
+			$data = json_decode( (string) MMGWC_Atomic_Option::reserved_value( $key ), true );
+			if ( is_array( $data ) && (int) ( $data['order_id'] ?? 0 ) === (int) $order->get_id() ) {
+				return false;
+			}
+		}
+		return $cancel;
+	}
+
+	/**
+	 * Handle MMG's response. A successful one is stored first, so the background check
+	 * finishes the payment when this request is cut off.
+	 */
 	public function handle_mmg_response_for_order( WC_Order $order, array $response, &$processing_state = null, array $processing_context = array() ): string {
+		$result = MMGWC_Payment_Verifier::callback_value( $response, array( 'resultCode', 'ResultCode', 'transactionStatus', 'transactionStatusCode' ) );
+		$key = empty( $processing_context['from_queue'] ) && ! $order->is_paid() && $this->map_result_code( $result )['type'] === 'success'
+			? $this->queue_hosted_callback( (int) $order->get_id(), $response, 120 )
+			: false;
+		$url = $this->process_mmg_response( $order, $response, $processing_state, $processing_context );
+		if ( is_string( $key ) && empty( $processing_state['retry'] ) ) {
+			$value = MMGWC_Atomic_Option::reserved_value( $key );
+			if ( is_string( $value ) ) {
+				MMGWC_Atomic_Option::delete_if_owned( $key, $value );
+			}
+			wp_clear_scheduled_hook( self::HOSTED_CALLBACK_HOOK, array( $key ) );
+		}
+		return $url;
+	}
+
+	private function process_mmg_response( WC_Order $order, array $response, &$processing_state = null, array $processing_context = array() ): string {
 		$processing_state = array( 'retry' => false, 'reason' => '' );
 		$from_queue = ! empty( $processing_context['from_queue'] );
 		$order_id = (int) $order->get_id();
@@ -1391,7 +1431,7 @@ private function maybe_migrate_checkout_urls(): void {
 		$rm_text = $result_message;
 
 		if ( ! MMGWC_Payment_Verifier::acquire_order_lock( $order_id ) ) {
-			$queued = $from_queue || $this->queue_hosted_callback( $order_id, $response );
+			$queued = $from_queue || (bool) $this->queue_hosted_callback( $order_id, $response );
 			$processing_state = array( 'retry' => $queued, 'reason' => 'order_lock_busy' );
 			MMGWC_Logger::info( 'MMG callback handling deferred', array( 'order_id' => $order_id, 'queued' => $queued ) );
 			$this->add_customer_notice(
@@ -1409,7 +1449,7 @@ private function maybe_migrate_checkout_urls(): void {
 		try {
 			$locked_order = MMGWC_Payment_Context::fresh_order( $order_id );
 			if ( ! $locked_order instanceof WC_Order ) {
-				$queued = $from_queue || $this->queue_hosted_callback( $order_id, $response );
+				$queued = $from_queue || (bool) $this->queue_hosted_callback( $order_id, $response );
 				$processing_state = array( 'retry' => $queued, 'reason' => 'order_refresh_failed' );
 				$this->add_customer_notice( 'Your MMG payment response is being checked. Please do not pay again.', 'notice' );
 				return $this->get_return_url( $order );
@@ -1492,14 +1532,14 @@ private function maybe_migrate_checkout_urls(): void {
 					: null;
 				$lookup_decisive = is_array( $lookup_data ) && MMGWC_Payment_Verifier::hosted_lookup_is_decisive( $lookup_data );
 				if ( ! MMGWC_Payment_Verifier::renew_order_lock( $order_id ) ) {
-					$queued = $from_queue || $this->queue_hosted_callback( $order_id, $response );
+					$queued = $from_queue || (bool) $this->queue_hosted_callback( $order_id, $response );
 					$processing_state = array( 'retry' => $queued, 'reason' => 'order_lock_lost' );
 					$this->add_customer_notice( 'Your MMG payment response is being checked. Please do not pay again.', 'notice' );
 					return $this->get_return_url( $order );
 				}
 				$post_lookup_order = MMGWC_Payment_Context::fresh_order( $order_id );
 				if ( ! $post_lookup_order instanceof WC_Order ) {
-					$queued = $from_queue || $this->queue_hosted_callback( $order_id, $response );
+					$queued = $from_queue || (bool) $this->queue_hosted_callback( $order_id, $response );
 					$processing_state = array( 'retry' => $queued, 'reason' => 'order_refresh_failed' );
 					$this->add_customer_notice( 'The order changed while MMG verification was running. The store must review the payment.', 'notice' );
 					return $this->get_return_url( $order );
@@ -1522,13 +1562,13 @@ private function maybe_migrate_checkout_urls(): void {
 					: MMGWC_Payment_Verifier::verify_hosted_callback( $order, $response, $config, $verification_snapshot );
 				if ( ! empty( $verification['valid'] ) || ! empty( $verification['settlement_verified'] ) ) {
 					if ( ! MMGWC_Payment_Verifier::renew_order_lock( $order_id ) ) {
-						$queued = $from_queue || $this->queue_hosted_callback( $order_id, $response );
+						$queued = $from_queue || (bool) $this->queue_hosted_callback( $order_id, $response );
 						$processing_state = array( 'retry' => $queued, 'reason' => 'order_lock_lost' );
 						return $this->get_return_url( $order );
 					}
 					$pre_completion_order = MMGWC_Payment_Context::fresh_order( $order_id );
 					if ( ! $pre_completion_order instanceof WC_Order ) {
-						$queued = $from_queue || $this->queue_hosted_callback( $order_id, $response );
+						$queued = $from_queue || (bool) $this->queue_hosted_callback( $order_id, $response );
 						$processing_state = array( 'retry' => $queued, 'reason' => 'order_refresh_failed' );
 						return $this->get_return_url( $order );
 					}
@@ -1561,13 +1601,13 @@ private function maybe_migrate_checkout_urls(): void {
 					$order->save();
 					if ( ! $order->is_paid() ) {
 						if ( ! MMGWC_Payment_Verifier::renew_order_lock( $order_id ) ) {
-							$queued = $from_queue || $this->queue_hosted_callback( $order_id, $response );
+							$queued = $from_queue || (bool) $this->queue_hosted_callback( $order_id, $response );
 							$processing_state = array( 'retry' => $queued, 'reason' => 'order_lock_lost' );
 							return $this->get_return_url( $order );
 						}
 						$completion_order = MMGWC_Payment_Context::fresh_order( $order_id );
 						if ( ! $completion_order instanceof WC_Order ) {
-							$queued = $from_queue || $this->queue_hosted_callback( $order_id, $response );
+							$queued = $from_queue || (bool) $this->queue_hosted_callback( $order_id, $response );
 							$processing_state = array( 'retry' => $queued, 'reason' => 'order_refresh_failed' );
 							return $this->get_return_url( $order );
 						}
@@ -1599,7 +1639,7 @@ private function maybe_migrate_checkout_urls(): void {
 
 					$fresh_order = MMGWC_Payment_Context::fresh_order( $order_id );
 					if ( ! $fresh_order instanceof WC_Order ) {
-						$queued = $from_queue || $this->queue_hosted_callback( $order_id, $response );
+						$queued = $from_queue || (bool) $this->queue_hosted_callback( $order_id, $response );
 						$processing_state = array( 'retry' => $queued, 'reason' => 'order_refresh_failed' );
 						return $this->get_return_url( $order );
 					}
