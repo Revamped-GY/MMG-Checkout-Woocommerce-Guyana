@@ -586,7 +586,15 @@ final class MMGWC_Payment_Verifier {
 		// A live payment also takes the claim every payment method shares, so one payment never pays two orders. When
 		// MMG tied this payment to this order, it takes the claim from an MMG transfer order that typed the same ID.
 		// Sandbox payments are test money and never touch live claims.
-		if ( $mode !== 'live' || MMGWC_Transaction_Claim::reserve( $transaction_id, $order_id ) || ( $may_take && MMGWC_Transaction_Claim::take_from_transfer_order( $transaction_id, $order_id ) ) ) {
+		if ( $mode !== 'live' ) {
+			return true;
+		}
+		if ( MMGWC_Transaction_Claim::reserve( $transaction_id, $order_id ) ) {
+			// An earlier try may have been cut off after it took the claim.
+			MMGWC_Transaction_Claim::finish_takeover( $transaction_id, $order_id );
+			return true;
+		}
+		if ( $may_take && MMGWC_Transaction_Claim::take_from_transfer_order( $transaction_id, $order_id ) ) {
 			return true;
 		}
 		if ( ! $held_before ) {
