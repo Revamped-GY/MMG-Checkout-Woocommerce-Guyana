@@ -42,7 +42,24 @@ final class MMGWC_Transaction_Claim {
 			$replaced = (int) $owner;
 			return true;
 		}
-		return false;
+		return (int) $owner > 0 && (int) $owner !== $order_id && self::is_closed_transfer( (int) $owner, $transaction_id )
+			&& MMGWC_Atomic_Option::replace_reserved_value( $key, $owner, (string) $order_id );
+	}
+
+	/** A cancelled or failed transfer order frees its ID. This finds one whose release did not run. */
+	private static function is_closed_transfer( int $owner, string $transaction_id ): bool {
+		$holder = function_exists( 'wc_get_order' ) ? wc_get_order( $owner ) : false;
+		if ( ! $holder instanceof WC_Order || ! in_array( $holder->get_status(), array( 'cancelled', 'failed' ), true ) ) {
+			return false;
+		}
+		foreach ( array( MMGWC_META_PROCESSED_TXN_ID, MMGWC_META_REVIEW_TXN_ID ) as $meta_key ) {
+			$recorded = (string) $holder->get_meta( $meta_key );
+			if ( $recorded !== '' && self::canonical( $recorded ) === self::canonical( $transaction_id ) ) {
+				return false;
+			}
+		}
+		$typed = (string) $holder->get_meta( self::TRANSFER_META );
+		return $typed !== '' ? self::canonical( $typed ) === self::canonical( $transaction_id ) : $holder->get_payment_method() === 'mmg_transfer';
 	}
 
 	public static function release( string $transaction_id, int $order_id ): void {
