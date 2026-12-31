@@ -34,5 +34,8 @@
   }
 
   document.addEventListener('DOMContentLoaded', ensureCheckoutNonce);
-  document.body.addEventListener('updated_checkout', ensureCheckoutNonce);
+  // WooCommerce sends this event with jQuery, which native listeners do not receive.
+  if (window.jQuery) {
+    window.jQuery(document.body).on('updated_checkout', ensureCheckoutNonce);
+  }
 })();
