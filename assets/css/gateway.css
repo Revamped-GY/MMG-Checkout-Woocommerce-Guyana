@@ -239,7 +239,6 @@
 }
 
 .mmgwc-initiated-status[data-state="failed"],
-.mmgwc-initiated-status[data-state="expired"],
 .mmgwc-initiated-status[data-state="review"] {
 	border-left-color: #a64b00;
 	background: #fff8f0;
@@ -262,14 +261,6 @@
 
 	.mmgwc-initiated-status {
 		padding: 14px;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.mmgwc-checkout-guide *,
-	.mmgwc-lightbox * {
-		scroll-behavior: auto;
-		transition: none;
 	}
 }
 
