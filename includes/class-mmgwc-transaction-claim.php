@@ -89,6 +89,10 @@ final class MMGWC_Transaction_Claim {
 				return true;
 			}
 			$holder = function_exists( 'wc_get_order' ) ? wc_get_order( (int) $owner ) : false;
+			if ( ! $holder instanceof WC_Order && ! MMGWC_Initiated_Payments::order_is_gone( (int) $owner ) ) {
+				// The background checks try this payment again.
+				throw new RuntimeException( 'The order that holds this MMG transaction ID could not be read.' );
+			}
 			if ( ! $holder instanceof WC_Order || self::canonical( (string) $holder->get_meta( self::TRANSFER_META ) ) !== self::canonical( $transaction_id ) ) {
 				return false;
 			}
@@ -115,7 +119,7 @@ final class MMGWC_Transaction_Claim {
 
 	/**
 	 * Stops the transfer order that lost its claim to this order. Runs again on the next check of the payment when the
-	 * request that took the claim was cut off.
+	 * request that took the claim was cut off, and daily while the transfer order could not be saved.
 	 */
 	public static function finish_takeover( string $transaction_id, int $order_id ): void {
 		$takeover_key = self::takeover_key( $transaction_id );
@@ -134,14 +138,37 @@ final class MMGWC_Transaction_Claim {
 			}
 			return;
 		}
+		$typed = (string) $holder->get_meta( self::TRANSFER_META );
+		if ( self::canonical( $typed ) !== self::canonical( $transaction_id ) ) {
+			// Staff gave this order another transaction ID since.
+			MMGWC_Atomic_Option::delete_if_owned( $takeover_key, $takeover );
+			return;
+		}
 		$note = sprintf( 'MMG confirmed that transaction %1$s paid order #%2$d, so it cannot pay this order. Contact the customer before you ship.', $transaction_id, $order_id );
 		if ( in_array( $holder->get_status(), (array) wc_get_is_paid_statuses(), true ) ) {
 			$holder->update_status( 'on-hold', $note );
+			$saved = MMGWC_Payment_Context::fresh_order( $loser );
+			if ( ! $saved instanceof WC_Order || in_array( $saved->get_status(), (array) wc_get_is_paid_statuses(), true ) ) {
+				MMGWC_Logger::error( 'An MMG transfer order whose payment belongs to another order could not be put on hold', array( 'order_id' => $loser, 'paid_order_id' => $order_id ) );
+				return;
+			}
 		} else {
 			// Not marked paid: leave on-hold, pending, binned, cancelled or refunded orders where they are.
 			$holder->add_order_note( $note );
 		}
 		MMGWC_Atomic_Option::delete_if_owned( $takeover_key, $takeover );
+	}
+
+	/** Tries again for transfer orders that could not be put on hold. */
+	public static function finish_open_takeovers(): void {
+		foreach ( (array) MMGWC_Atomic_Option::keys_with_prefix( self::TAKEOVER_PREFIX, 100 ) as $key ) {
+			$orders = array_map( 'intval', explode( '>', (string) MMGWC_Atomic_Option::reserved_value( $key ) ) );
+			$holder = wc_get_order( $orders[0] );
+			$typed = $holder instanceof WC_Order ? (string) $holder->get_meta( self::TRANSFER_META ) : '';
+			if ( isset( $orders[1] ) && self::takeover_key( $typed ) === $key && self::owner( $typed ) === $orders[1] ) {
+				self::finish_takeover( $typed, $orders[1] );
+			}
+		}
 	}
 
 	/**

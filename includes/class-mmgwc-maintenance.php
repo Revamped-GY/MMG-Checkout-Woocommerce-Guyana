@@ -9,6 +9,7 @@ final class MMGWC_Maintenance {
 		add_action( 'mmgwc_rotate_logs', array( __CLASS__, 'rotate_logs' ) );
 		add_action( 'mmgwc_rotate_logs', array( __CLASS__, 'delete_old_checkout_sessions' ) );
 		add_action( 'mmgwc_rotate_logs', array( __CLASS__, 'delete_expired_links' ) );
+		add_action( 'mmgwc_rotate_logs', array( __CLASS__, 'retry_open_work' ) );
 	}
 
 	public static function activate(): void {
@@ -52,6 +53,14 @@ final class MMGWC_Maintenance {
 		if ( class_exists( 'MMGWC_QR_Payments' ) ) {
 			MMGWC_QR_Payments::delete_expired_links();
 		}
+	}
+
+	/** A store without customers for a while has nobody else who tries these again. */
+	public static function retry_open_work(): void {
+		if ( ! class_exists( 'WooCommerce' ) ) {
+			return;
+		}
+		MMGWC_Transaction_Claim::finish_open_takeovers();
 	}
 
 	public static function rotate_logs(): void {
