@@ -961,7 +961,7 @@ final class MMGWC_Initiated_Payments {
 	 * Whether the order has been deleted, as opposed to failing to load for a
 	 * moment. A database error counts as not deleted, so checks carry on.
 	 */
-	private static function order_is_gone( int $order_id ): bool {
+	public static function order_is_gone( int $order_id ): bool {
 		global $wpdb;
 		if ( ! class_exists( 'WC_Data_Store' ) ) {
 			return false;

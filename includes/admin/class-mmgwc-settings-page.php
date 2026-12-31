@@ -430,6 +430,19 @@ final class MMGWC_Settings_Page {
 			echo '<ul><li><a href="' . esc_url( $link_base . '#approval' ) . '">' . esc_html( $approval[0]['text'] ) . '</a></li></ul></div>';
 		}
 
+		$orphans = get_option( 'mmgwc_payments_without_order', array() );
+		$orphans = is_array( $orphans ) ? array_filter( $orphans, static function ( $row ): bool {
+			return is_array( $row ) && (int) ( $row['at'] ?? 0 ) > time() - 30 * DAY_IN_SECONDS;
+		} ) : array();
+		if ( ! empty( $orphans ) ) {
+			echo '<div class="mmgwc-status is-warning"><p class="mmgwc-status-title"><span class="mmgwc-status-dot" aria-hidden="true"></span>MMG took a payment for a deleted order</p>';
+			echo '<p>Find the transaction in the MMG merchant portal, then contact the customer or refund it there.</p><ul>';
+			foreach ( $orphans as $row ) {
+				echo '<li>' . esc_html( sprintf( 'Order #%1$d, MMG transaction ID %2$s, %3$s', (int) ( $row['order_id'] ?? 0 ), (string) ( $row['transaction_id'] ?? '' ), wp_date( 'j M Y', (int) $row['at'] ) ) ) . '</li>';
+			}
+			echo '</ul></div>';
+		}
+
 		// MMG's payment response does not state the amount. Only Transaction Lookup confirms it with MMG.
 		if ( $enabled && $mode === 'live' && empty( $problems ) && ! empty( MMGWC_Payment_Verifier::missing_lookup_fields( MMGWC_Settings::get_config( 'live' ) ) ) ) {
 			echo '<div class="mmgwc-status is-warning"><p class="mmgwc-status-title"><span class="mmgwc-status-dot" aria-hidden="true"></span>Payment amounts are not checked with MMG</p>';
