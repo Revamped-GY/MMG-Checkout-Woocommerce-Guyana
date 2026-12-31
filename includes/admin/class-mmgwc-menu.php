@@ -204,8 +204,8 @@ final class MMGWC_Menu {
 			'actions' => array( array( 'label' => 'All WooCommerce logs', 'url' => $logs_url ) ),
 		) );
 
-		$path = self::latest_log_file();
-		$entries = $path !== '' ? array_reverse( self::parse_log( self::tail_file( $path, 200 ) ) ) : array();
+		$text = self::latest_log_text( 200 );
+		$entries = array_reverse( self::parse_log( $text ) );
 		$problem_levels = array( 'WARNING', 'ERROR', 'CRITICAL', 'ALERT', 'EMERGENCY' );
 		$problem_count = count( array_filter( $entries, static function ( array $entry ) use ( $problem_levels ): bool {
 			return in_array( $entry['level'], $problem_levels, true );
@@ -224,7 +224,7 @@ final class MMGWC_Menu {
 		echo '</ul><span class="mmgwc-toolbar-end">Source: <code>' . esc_html( MMGWC_LOG_SOURCE ) . '</code></span></div>';
 
 		if ( empty( $entries ) ) {
-			if ( $problems_only && $path !== '' ) {
+			if ( $problems_only && $text !== '' ) {
 				MMGWC_Admin_UI::empty_state( 'dashicons-yes-alt', 'No warnings or errors', 'None of the latest entries is a warning or an error.' );
 			} else {
 				$settings_link = MMGWC_Features::user_can( 'settings' ) ? '<a class="button" href="' . esc_url( MMGWC_Settings_Page::url( 'orders' ) ) . '">Open log settings</a>' : '';
@@ -277,16 +277,33 @@ final class MMGWC_Menu {
 		return empty( $decoded ) ? '' : (string) wp_json_encode( $decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
 	}
 
-	private static function latest_log_file(): string {
+	/**
+	 * The latest lines across the daily files. WooCommerce starts a new file each day,
+	 * so the newest one alone can hide what happened minutes ago.
+	 */
+	private static function latest_log_text( int $lines ): string {
+		$text = '';
+		foreach ( self::log_files() as $path ) {
+			$missing = $lines - substr_count( $text, "\n" );
+			if ( $missing <= 0 ) {
+				break;
+			}
+			$text = rtrim( self::tail_file( $path, $missing + 1 ), "\n" ) . "\n" . $text;
+		}
+		return $text;
+	}
+
+	/** @return string[] The plugin's readable log files, newest first. */
+	private static function log_files(): array {
 		$logging = '\\Automattic\\WooCommerce\\Utilities\\LoggingUtil';
 		$directory = method_exists( $logging, 'get_log_directory' ) ? $logging::get_log_directory() : ( defined( 'WC_LOG_DIR' ) ? WC_LOG_DIR : '' );
 		if ( (string) $directory === '' ) {
-			return '';
+			return array();
 		}
 		$files = glob( trailingslashit( $directory ) . MMGWC_LOG_SOURCE . '-*.log' );
 		$files = array_filter( (array) $files, 'is_readable' );
 		usort( $files, static function ( string $a, string $b ): int { return (int) filemtime( $b ) <=> (int) filemtime( $a ); } );
-		return (string) reset( $files );
+		return $files;
 	}
 
 	private static function tail_file( string $path, int $lines = 200 ): string {
