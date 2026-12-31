@@ -15,7 +15,6 @@ final class MMGWC_Admin {
 			return;
 		}
 		add_action( 'woocommerce_admin_order_data_after_order_details', array( __CLASS__, 'render_order_verify_ui' ) );
-		add_action( 'admin_post_mmgwc_verify_payment', array( __CLASS__, 'handle_verify_payment' ) );
 		add_action( 'wp_ajax_mmgwc_verify_payment_ajax', array( __CLASS__, 'handle_verify_payment_ajax' ) );
 		add_action( 'admin_post_mmgwc_resend_payment', array( __CLASS__, 'handle_resend_payment' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue_order_admin_assets' ) );
@@ -57,24 +56,21 @@ final class MMGWC_Admin {
 		echo 'Result: <code>' . esc_html( $result_code !== '' ? $result_code : 'N/A' ) . '</code> ' . esc_html( $result_message ) . '<br>';
 		echo 'Last verified: ' . esc_html( $last_verified_text ) . '</p>';
 
-		$action_url = admin_url( 'admin-post.php' );
 		$ajax_nonce = wp_create_nonce( 'mmgwc_verify_payment_' . $order->get_id() );
-		echo '<form id="mmgwc-verify-form" class="mmgwc-verify-form" method="post" action="' . esc_url( $action_url ) . '" style="margin:0" data-order-id="' . esc_attr( (string) $order->get_id() ) . '" data-ajax-action="mmgwc_verify_payment_ajax" data-ajax-nonce="' . esc_attr( $ajax_nonce ) . '">';
-		echo '<input type="hidden" name="action" value="mmgwc_verify_payment">';
-		echo '<input type="hidden" name="order_id" value="' . esc_attr( (string) $order->get_id() ) . '">';
-		wp_nonce_field( 'mmgwc_verify_payment_' . $order->get_id() );
+		// The panel sits inside WooCommerce's order form, so it holds no form or named field of its own.
+		echo '<div class="mmgwc-verify-form" data-order-id="' . esc_attr( (string) $order->get_id() ) . '" data-ajax-action="mmgwc_verify_payment_ajax" data-ajax-nonce="' . esc_attr( $ajax_nonce ) . '">';
 
 		echo '<p style="margin:0 0 8px 0">';
 		echo '<label for="mmgwc_txn_id" style="display:block; margin-bottom:4px">Transaction ID to verify</label>';
-		echo '<input type="text" id="mmgwc_txn_id" name="txn_id" value="' . esc_attr( $txn_id !== '' ? $txn_id : ( $payment_method === 'mmg_initiated' ? $merchant_txn_id : '' ) ) . '" style="width:100%" placeholder="Paste the MMG transactionId">';
+		echo '<input type="text" id="mmgwc_txn_id" value="' . esc_attr( $txn_id !== '' ? $txn_id : ( $payment_method === 'mmg_initiated' ? $merchant_txn_id : '' ) ) . '" style="width:100%" placeholder="Paste the MMG transactionId">';
 		echo '</p>';
 
 		echo '<p style="margin:0">';
-		echo '<button type="submit" id="mmgwc-verify-button" class="button">Verify payment</button>';
+		echo '<button type="button" id="mmgwc-verify-button" class="button">Verify payment</button>';
 		echo ' <span class="description">Requires MMG Transaction Lookup API credentials and verifies transaction ID, amount, currency, merchant and status.</span>';
 		echo '</p>';
 		echo '<div id="mmgwc-verify-result" class="mmgwc-verify-result" style="margin-top:8px;"></div>';
-		echo '</form>';
+		echo '</div>';
 
 		// Resend payment link (pending orders).
 		if ( $payment_method === 'mmg_checkout' && $order->needs_payment() ) {
@@ -94,18 +90,19 @@ final class MMGWC_Admin {
 				echo '<p style="margin:0 0 8px 0"><strong>Latest generated MMG link (temporary):</strong><br><a href="' . esc_url( (string) $tmp['mmg_url'] ) . '" target="_blank" rel="noopener">' . esc_html( (string) $tmp['mmg_url'] ) . '</a></p>';
 			}
 
-			echo '<form method="post" action="' . esc_url( $resend_url ) . '">';
-			echo '<input type="hidden" name="action" value="mmgwc_resend_payment">';
-			echo '<input type="hidden" name="order_id" value="' . esc_attr( (string) $order->get_id() ) . '">';
-			wp_nonce_field( 'mmgwc_resend_payment_' . $order->get_id() );
+			$order_id = (int) $order->get_id();
+			add_action( 'admin_footer', static function () use ( $resend_url, $order_id ) {
+				echo '<form id="mmgwc-resend-form" method="post" action="' . esc_url( $resend_url ) . '"><input type="hidden" name="action" value="mmgwc_resend_payment"><input type="hidden" name="order_id" value="' . esc_attr( (string) $order_id ) . '">';
+				wp_nonce_field( 'mmgwc_resend_payment_' . $order_id );
+				echo '</form>';
+			} );
 			echo '<p style="margin:0 0 8px 0">';
-			echo '<label style="display:inline-flex; align-items:center; gap:6px;"><input type="checkbox" name="send_email" value="1" checked> Send to customer email (' . esc_html( (string) $order->get_billing_email() ) . ')</label>';
+			echo '<label style="display:inline-flex; align-items:center; gap:6px;"><input type="checkbox" form="mmgwc-resend-form" name="send_email" value="1" checked> Send to customer email (' . esc_html( (string) $order->get_billing_email() ) . ')</label>';
 			echo '</p>';
 			echo '<p style="margin:0">';
-			echo '<button type="submit" class="button button-primary">Resend payment link</button>';
+			echo '<button type="submit" form="mmgwc-resend-form" class="button button-primary">Resend payment link</button>';
 			echo ' <span class="description">Generates a new MMG payment URL and optionally emails it to the customer.</span>';
 			echo '</p>';
-		echo '</form>';
 		}
 
 		echo '</div>';
@@ -142,8 +139,6 @@ final class MMGWC_Admin {
 			array(
 				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 				'i18nVerifying' => 'Verifying payment...',
-				'i18nVerified' => 'Verification complete.',
-				'i18nError' => 'Verification failed.',
 			)
 		);
 	}
@@ -480,55 +475,6 @@ final class MMGWC_Admin {
 			'updated' => ! $already_paid && $fresh_order->is_paid(),
 			'order_status' => (string) $fresh_order->get_status(),
 		);
-	}
-
-	public static function handle_verify_payment(): void {
-		if ( class_exists( 'MMGWC_Features' ) ) {
-			if ( ! MMGWC_Features::is_enabled( 'order_tools' ) || ! current_user_can( MMGWC_Features::cap_for( 'order_tools' ) ) ) {
-				wp_die( 'Not allowed.' );
-			}
-		}
-		if ( ! current_user_can( 'edit_shop_orders' ) ) {
-			wp_die( 'Not allowed.' );
-		}
-
-		$order_id = isset( $_POST['order_id'] ) ? absint( $_POST['order_id'] ) : 0;
-		if ( ! $order_id ) {
-			wp_die( 'Missing order_id.' );
-		}
-
-		check_admin_referer( 'mmgwc_verify_payment_' . $order_id );
-
-		$order = wc_get_order( $order_id );
-		if ( ! $order ) {
-			wp_die( 'Order not found.' );
-		}
-		if ( ! current_user_can( 'edit_shop_order', $order_id ) ) {
-			wp_die( 'Not allowed.' );
-		}
-		if ( ! in_array( $order->get_payment_method(), array( 'mmg_checkout', 'mmg_initiated' ), true ) ) {
-			wp_die( 'This order is not using an MMG payment method.' );
-		}
-
-		$txn_id = isset( $_POST['txn_id'] ) ? sanitize_text_field( wp_unslash( $_POST['txn_id'] ) ) : '';
-		$txn_id = trim( $txn_id );
-		if ( preg_match( '/^\d{1,64}$/', $txn_id ) !== 1 ) {
-			self::redirect_with_notice( $order_id, 'error', 'Enter a valid numeric MMG Transaction ID.' );
-			return;
-		}
-
-		$result = self::verify_and_complete_order( $order_id, $txn_id );
-		if ( empty( $result['success'] ) ) {
-			self::redirect_with_notice( $order_id, 'error', (string) $result['message'] );
-			return;
-		}
-		$completion = (array) $result['completion'];
-		if ( ! empty( $completion['updated'] ) ) {
-			self::redirect_with_notice( $order_id, 'success', 'Payment verified and order updated.' );
-			return;
-		}
-
-		self::redirect_with_notice( $order_id, 'success', 'Payment verified. Order was already marked as paid.' );
 	}
 
 	public static function handle_resend_payment(): void {

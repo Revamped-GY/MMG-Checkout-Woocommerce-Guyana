@@ -30,30 +30,24 @@
 
   $(function(){
     // Delegated binding because WooCommerce may re-render order UI after DOM ready.
-    $(document).on('submit', '.mmgwc-verify-form', function(e){
-      e.preventDefault();
-
-      var $form = $(this);
+    $(document).on('keydown', '#mmgwc_txn_id', function(e){
+      if(e.key === 'Enter'){ e.preventDefault(); $('#mmgwc-verify-button').trigger('click'); }
+    });
+    $(document).on('click', '#mmgwc-verify-button', function(){
+      var $form = $(this).closest('.mmgwc-verify-form');
       var ajaxAction = $form.data('ajax-action');
       var nonce = $form.data('ajax-nonce');
       var orderId = $form.data('order-id');
 
-      var $btn = $form.find('button[type=submit]');
+      var $btn = $(this);
       var $box = $form.find('.mmgwc-verify-result');
-      if(!$box.length){
-        $box = $('#mmgwc-verify-result');
-      }
 
       if(!ajaxAction || !nonce || !orderId){
         setResult($box, 'error', 'MMG verification is not configured correctly on this screen. Refresh the page.');
         return;
       }
 
-      var txnId = $.trim(String($form.find('input[name=txn_id]').val() || ''));
-      if(!txnId){
-        // Backwards compatibility with older markup.
-        txnId = $.trim(String($('#mmgwc_txn_id').val() || ''));
-      }
+      var txnId = $.trim(String($('#mmgwc_txn_id').val() || ''));
       if(!txnId){
         setResult($box, 'error', 'Please enter an MMG Transaction ID first.');
         return;
