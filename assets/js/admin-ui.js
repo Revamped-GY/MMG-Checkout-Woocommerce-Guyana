@@ -109,6 +109,11 @@
       return;
     }
 
+    // A second click must not send the form twice.
+    if (button && button.hasAttribute('data-mmgwc-once')) {
+      button.disabled = true;
+    }
+
     // Copy the current values of a shared filter form into this form's hidden fields.
     var source = form.dataset.mmgwcFilters && document.getElementById(form.dataset.mmgwcFilters);
     if (source) {
