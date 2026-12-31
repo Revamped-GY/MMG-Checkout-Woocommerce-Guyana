@@ -148,6 +148,14 @@ final class MMGWC_Atomic_Option {
 		return true;
 	}
 
+	public static function delete_if_owned( string $key, string $owned_value ): bool {
+		if ( ( self::$values[ $key ] ?? null ) !== $owned_value ) {
+			return false;
+		}
+		unset( self::$values[ $key ] );
+		return true;
+	}
+
 	public static function renew_lock( string $key, string $owned_value ): string {
 		if ( ( self::$values[ $key ] ?? '' ) !== $owned_value ) {
 			return '';
@@ -586,9 +594,12 @@ $typed_order->set_payment_method( 'mmg_initiated' );
 $result = MMGWC_Payment_Verifier::verify_lookup_for_order( $typed_order, '20373216965964', $typed_lookup, $initiated_config );
 check_code( $result, 'transaction_reused', 'A typed transaction ID cannot take the claim of an MMG transfer order.' );
 check( $registered_orders[911]->get_status() === 'processing' && $registered_orders[911]->notes === array(), 'The transfer order is left alone when the typed ID is refused.' );
-$result = MMGWC_Payment_Verifier::verify_lookup_for_order( $typed_order, '20373216965964', $typed_lookup, $initiated_config, array(), true );
+// Another order now: the refused check must not have kept a claim of its own.
+$right_order = new WC_Order( 65, initiated_meta() );
+$right_order->set_payment_method( 'mmg_initiated' );
+$result = MMGWC_Payment_Verifier::verify_lookup_for_order( $right_order, '20373216965964', $typed_lookup, $initiated_config, array(), true );
 check( $result['valid'] === true, 'The approval request\'s own reference takes the claim from the transfer order.' );
-check( $registered_orders[911]->get_status() === 'on-hold' && strpos( (string) end( $registered_orders[911]->notes ), 'paid order #64' ) !== false, 'A Processing transfer order that lost its ID goes on hold with a note.' );
+check( $registered_orders[911]->get_status() === 'on-hold' && strpos( (string) end( $registered_orders[911]->notes ), 'paid order #65' ) !== false, 'A Processing transfer order that lost its ID goes on hold with a note.' );
 // A hosted callback with a matching lookup is tied to the order by MMG, so it takes the claim too.
 MMGWC_Atomic_Option::reserve( MMGWC_Transaction_Claim::key( '20373216965965' ), '912' );
 $registered_orders[912] = new WC_Order( 912, array(), false, true );
