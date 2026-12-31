@@ -1290,9 +1290,6 @@ public static function export_subscribers_csv(): void {
 		if ( ! current_user_can( MMGWC_Features::cap_for( 'subscriptions' ) ) ) {
 			wp_die( 'Forbidden' );
 		}
-		$results = self::get_subscriptions( array( 'limit' => 2000, 'page' => 1 ) );
-		$rows = $results['rows'] ?? array();
-
 		$filename = 'mmg-subscribers-' . gmdate( 'Y-m-d' ) . '.csv';
 
 		while ( ob_get_level() ) {
@@ -1307,22 +1304,26 @@ public static function export_subscribers_csv(): void {
 		$out = fopen( 'php://output', 'w' );
 		self::csv_row( $out, array( 'id', 'status', 'email', 'customer_id', 'product_id', 'variation_id', 'quantity', 'interval', 'last_paid', 'next_due', 'last_order_id', 'last_txn_id' ) );
 
-		foreach ( $rows as $r ) {
-			self::csv_row( $out, array(
-				$r['id'] ?? '',
-				$r['status'] ?? '',
-				$r['email'] ?? '',
-				$r['user_id'] ?? '',
-				$r['product_id'] ?? '',
-				$r['variation_id'] ?? '',
-				$r['quantity'] ?? '',
-				(string) ( $r['interval_count'] ?? '' ) . ' ' . (string) ( $r['interval_type'] ?? '' ),
-				$r['last_paid'] ?? '',
-				$r['next_due'] ?? '',
-				$r['last_order_id'] ?? '',
-				$r['last_txn_id'] ?? '',
-			) );
-		}
+		$page = 0;
+		do {
+			$rows = self::get_subscriptions( array( 'limit' => 500, 'page' => ++$page ) )['rows'] ?? array();
+			foreach ( $rows as $r ) {
+				self::csv_row( $out, array(
+					$r['id'] ?? '',
+					$r['status'] ?? '',
+					$r['email'] ?? '',
+					$r['user_id'] ?? '',
+					$r['product_id'] ?? '',
+					$r['variation_id'] ?? '',
+					$r['quantity'] ?? '',
+					(string) ( $r['interval_count'] ?? '' ) . ' ' . (string) ( $r['interval_type'] ?? '' ),
+					$r['last_paid'] ?? '',
+					$r['next_due'] ?? '',
+					$r['last_order_id'] ?? '',
+					$r['last_txn_id'] ?? '',
+				) );
+			}
+		} while ( count( $rows ) === 500 );
 
 		fclose( $out );
 		exit;
