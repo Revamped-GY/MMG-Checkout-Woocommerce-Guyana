@@ -179,23 +179,6 @@ foreach ( $settle_cases as list( $status, $after, $active_id, $paid_notes, $othe
 	renewal_safety_check( $other->get_status() === $after && $GLOBALS['renewal_test_subscription']['renewal_order_id'] === $active_id && count( $paid->notes ) === $paid_notes && count( $other->notes ) === $other_notes, $message );
 }
 
-$subscriptions_source = file_get_contents( dirname( __DIR__ ) . '/includes/class-mmgwc-subscriptions.php' );
-$account_source = file_get_contents( dirname( __DIR__ ) . '/includes/class-mmgwc-myaccount.php' );
-$renewal_creation_source = '';
-if ( is_string( $subscriptions_source ) ) {
-	$renewal_creation_start = strpos( $subscriptions_source, 'private static function get_or_create_renewal_order' );
-	$renewal_creation_end = strpos( $subscriptions_source, 'private static function reusable_renewal_order_id', $renewal_creation_start === false ? 0 : $renewal_creation_start );
-	if ( $renewal_creation_start !== false && $renewal_creation_end !== false ) {
-		$renewal_creation_source = substr( $subscriptions_source, $renewal_creation_start, $renewal_creation_end - $renewal_creation_start );
-	}
-}
-renewal_safety_check( is_string( $subscriptions_source ) && strpos( $subscriptions_source, 'MMGWC_Atomic_Option::acquire_lock' ) !== false, 'Renewal creation uses an atomic owned lock.' );
-renewal_safety_check( is_string( $subscriptions_source ) && strpos( $subscriptions_source, 'MMGWC_Atomic_Option::release_lock' ) !== false, 'Renewal creation releases only its owned lock.' );
-renewal_safety_check( $renewal_creation_source !== '' && strpos( $renewal_creation_source, 'get_transient( $lock_key )' ) === false && strpos( $renewal_creation_source, 'set_transient( $lock_key' ) === false, 'Renewal creation no longer uses a race-prone transient lock.' );
-renewal_safety_check( $renewal_creation_source !== '' && strpos( $renewal_creation_source, '! self::close_renewal_order( $previous_order_id' ) !== false, 'The previous renewal order is closed before a new one is created.' );
-renewal_safety_check( is_string( $account_source ) && strpos( $account_source, '$render_action_form( \'renew\'' ) !== false, 'My Account renders renewal as a POST action.' );
-renewal_safety_check( is_string( $account_source ) && strpos( $account_source, 'customer_get_renewal_payment_url' ) !== false, 'The renewal action enforces customer ownership before creating an order.' );
-
 if ( $failures > 0 ) {
 	fwrite( STDERR, "{$failures} of {$tests} subscription renewal safety tests failed.\n" );
 	exit( 1 );

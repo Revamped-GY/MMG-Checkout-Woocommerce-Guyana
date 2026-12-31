@@ -78,7 +78,7 @@ security_check( $logs[ count( $logs ) - 1 ]['source'] === MMGWC_LOG_SOURCE, 'The
 security_check( feed_rate( 0.0 ) === 209.0, 'A feed failure uses the last good rate.' );
 security_check( feed_rate( 215.0 ) === 215.0, 'A small move is accepted.' );
 security_check( feed_rate( 160.0, 'usd', true ) === 160.0, 'An administrator can accept a large move.' );
-security_check( feed_rate( 1.0, 'usd', true ) === null || feed_rate( 1.0, 'usd', true ) === 160.0, 'An administrator cannot accept an impossible rate.' );
+security_check( in_array( feed_rate( 1.0, 'usd', true ), array( null, 160.0 ), true ), 'An administrator cannot accept an impossible rate.' );
 $options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - 8 * DAY_IN_SECONDS;
 security_check( feed_rate( 0.0 ) === null, 'A rate older than seven days is not used.' );
 $options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - 400 * DAY_IN_SECONDS;

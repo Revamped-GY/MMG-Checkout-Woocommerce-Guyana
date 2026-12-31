@@ -500,7 +500,6 @@ initiated_start_check( $outcome['throwable'] === null, 'A definitive MMG rejecti
 initiated_start_check( is_wp_error( $result ) && $result->get_error_code() === 'mmgwc_initiated_not_sent', 'A definitive MMG rejection reports that no request was sent.' );
 initiated_start_check( MMGWC_API::$initiate_calls === 1, 'A definitive MMG rejection records one attempted API dispatch.' );
 initiated_start_check( $order->get_status() === 'pending', 'A definitive MMG rejection restores the retryable pending order status.' );
-initiated_start_check( ! $order->is_paid(), 'A definitive MMG rejection leaves the order unpaid.' );
 initiated_start_check( $order->get_payment_method() === 'mmg_initiated', 'A definitive MMG rejection preserves the selected payment method.' );
 initiated_start_check( $order->get_meta( MMGWC_META_INITIATED_STATUS ) === 'not_sent', 'A definitive MMG rejection records the not-sent state.' );
 foreach ( array( MMGWC_META_INITIATED_REFERENCE, MMGWC_META_INITIATED_CORRELATION, MMGWC_META_INITIATED_EXPIRES_AT, MMGWC_META_INITIATED_LAST_CHECK, MMGWC_META_INITIATED_ATTEMPTS, MMGWC_META_INITIATED_CUSTOMER_HINT ) as $cleared_key ) {

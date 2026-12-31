@@ -200,7 +200,7 @@ if ( class_exists( 'ZipArchive' ) ) {
 	importer_check( hash_equals( $live_environment, $detected ), 'The importer detects a nested Postman environment inside a zip and ignores traversal paths.' );
 	@unlink( $temp_zip );
 } else {
-	importer_check( true, 'ZipArchive is unavailable, so the zip detection assertion was skipped.' );
+	echo "Skipped: ZipArchive is not available, so the zip detection was not tested.\n";
 }
 
 if ( $failures > 0 ) {
