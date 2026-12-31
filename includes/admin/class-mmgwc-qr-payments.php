@@ -56,16 +56,6 @@ final class MMGWC_QR_Payments_Admin {
 		$ttl   = (int) ( DAY_IN_SECONDS * $expires_days );
 		$token = MMGWC_QR_Payments::create_template( $tpl, $ttl );
 
-		// If checkout fallback mode is enabled, create the WooCommerce order now so the generated link is a normal
-		// /checkout/order-pay/... URL instead of the custom mmgwc_qr query token.
-		if ( MMGWC_QR_Payments::should_use_checkout_fallback() ) {
-			$order = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $token, $tpl, $ttl );
-			if ( ! $order ) {
-				wp_safe_redirect( admin_url( 'admin.php?page=mmgwc-qr-payments&notice=error&msg=' . rawurlencode( 'Could not create the checkout order for this QR. Please try again or contact support.' ) ) );
-				exit;
-			}
-		}
-
 		wp_safe_redirect( admin_url( 'admin.php?page=mmgwc-qr-payments&notice=created&token=' . rawurlencode( $token ) ) );
 		exit;
 	}
