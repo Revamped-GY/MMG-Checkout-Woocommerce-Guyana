@@ -1023,6 +1023,15 @@ private function maybe_migrate_checkout_urls(): void {
 	}
 
 	/**
+	 * WooCommerce cancels a pending order as unpaid. On hold keeps it and emails the store.
+	 */
+	private static function hold_for_review( WC_Order $order ): void {
+		if ( $order->needs_payment() && $order->get_payment_method() === 'mmg_checkout' ) {
+			$order->update_status( 'on-hold', 'MMG reported a payment that the store must check.' );
+		}
+	}
+
+	/**
 	 * Where a customer can try again after a payment that did not complete.
 	 */
 	private function retry_url( WC_Order $order ): string {
@@ -1159,6 +1168,9 @@ private function maybe_migrate_checkout_urls(): void {
 			$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'review:callback_processing_failed' );
 			$order->save();
 			$order->add_order_note( 'The durable MMG payment callback could not be processed after bounded retries. Review the merchant records. Do not ask the customer to pay again.' );
+			if ( (string) ( $response['resultCode'] ?? '' ) === '0' ) {
+				self::hold_for_review( $order );
+			}
 			return true;
 		} catch ( Throwable $exception ) {
 			return false;
@@ -1426,8 +1438,9 @@ private function maybe_migrate_checkout_urls(): void {
 			// A late failure, timeout or cancellation must never downgrade an order
 			// that another verified callback or trusted workflow already paid.
 			$paid_then_held = $order->get_status() === 'on-hold' && MMGWC_Payment_Verifier::was_paid_before( $order );
-			if ( ( $order->is_paid() || $paid_then_held || in_array( (string) $order->get_status(), array( 'refunded', 'trash', 'cancelled' ), true ) ) && $type !== 'success' ) {
-				self::add_note_once( $order, 'A late MMG ' . sanitize_key( $type ) . ' callback was ignored because the order was already paid or closed.' );
+			$held_for_review = $order->get_status() === 'on-hold' && preg_match( '/^(failed|review):/', (string) $order->get_meta( MMGWC_META_VERIFICATION_STATUS ) ) === 1;
+			if ( ( $order->is_paid() || $paid_then_held || $held_for_review || in_array( (string) $order->get_status(), array( 'refunded', 'trash', 'cancelled' ), true ) ) && $type !== 'success' ) {
+				self::add_note_once( $order, 'A late MMG ' . sanitize_key( $type ) . ' callback was ignored because the order was already paid, closed or under review.' );
 				return $this->get_return_url( $order );
 			}
 
@@ -1577,6 +1590,7 @@ private function maybe_migrate_checkout_urls(): void {
 							$completion_order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'review:' . $reason );
 							$completion_order->save();
 							$completion_order->add_order_note( 'MMG settlement could not complete after a final order-state check: ' . $reason . '. Manual review is required.' );
+							self::hold_for_review( $completion_order );
 							return $this->get_return_url( $completion_order );
 						}
 						$order = $completion_order;
@@ -1611,6 +1625,7 @@ private function maybe_migrate_checkout_urls(): void {
 					$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'payment_confirmed_review' );
 					$order->save();
 					$order->add_order_note( 'MMG payment was verified, but WooCommerce did not enter a paid status. Manual order review is required.' );
+					self::hold_for_review( $order );
 					$this->add_customer_notice( 'Your MMG payment was confirmed, but the order status needs store review. Please do not pay again.', 'notice' );
 					return $this->get_return_url( $order );
 				}
@@ -1619,6 +1634,7 @@ private function maybe_migrate_checkout_urls(): void {
 				$order->update_meta_data( MMGWC_META_VERIFICATION_STATUS, 'failed:' . $failure_code );
 				$order->save();
 				self::add_note_once( $order, 'MMG callback reported success but payment verification failed: ' . $failure_code . '. The order was not marked as paid.' );
+				self::hold_for_review( $order );
 				MMGWC_Logger::error( 'MMG payment verification failed', array( 'order_id' => $order_id, 'reason' => $failure_code ) );
 				$this->add_customer_notice( 'Your MMG payment is awaiting verification. Please do not pay again. The store will review the transaction.', 'notice' );
 				return $this->get_return_url( $order );
