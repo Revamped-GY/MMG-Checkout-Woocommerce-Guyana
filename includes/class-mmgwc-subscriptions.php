@@ -288,7 +288,16 @@ final class MMGWC_Subscriptions {
 				$locked_unit_price = self::lockable_unit_price( $order, $item );
 			}
 
-			$next_due = self::add_interval( $paid_dt, $config['interval_type'], $config['interval_count'] );
+			$period_start = $paid_dt;
+			if ( $renews ) {
+				// A renewal paid early keeps the days that were already paid for.
+				$period_start = max( $paid_dt, (string) $renewed['next_due'] );
+			}
+			$next_due = self::add_interval( $period_start, $config['interval_type'], $config['interval_count'] );
+			if ( $renews && absint( $renewed['last_order_id'] ) === $order_id ) {
+				// This order already moved the due date.
+				$next_due = (string) $renewed['next_due'];
+			}
 
 			$saved = self::upsert_subscription( array(
 				'subscription_id'   => (string) $order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) === 'yes' ? absint( $order->get_meta( MMGWC_META_SUBSCRIPTION_ID ) ) : 0,

@@ -89,6 +89,7 @@ Keys and passwords are encrypted in your WordPress database. You can also set th
 * Fixed: a paid renewal counts when its product was switched off or deleted, and cancelling a subscription closes its open renewal order.
 * Fixed: QR codes for links over 106 characters can be scanned.
 * Analytics and exports count all three MMG payment methods and only paid orders, so totals can differ from earlier versions.
+* A subscription renewed early keeps the days already paid for.
 * "Stop after missed periods" now allows the number you set. It stopped one period early.
 * Settings show when MMG refuses the API sign-in and when a payment arrived for a deleted order.
 
