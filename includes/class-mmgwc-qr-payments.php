@@ -336,9 +336,11 @@ final class MMGWC_QR_Payments {
 
 		try {
 			$fresh = self::get_template( $token );
-			if ( is_array( $fresh ) ) {
-				$tpl = $fresh;
+			if ( ! is_array( $fresh ) ) {
+				// Staff deleted the link meanwhile.
+				return false;
 			}
+			$tpl = $fresh;
 
 			$existing = self::reusable_order( $tpl );
 			if ( $existing ) {
@@ -462,11 +464,11 @@ final class MMGWC_QR_Payments {
 			'expires_at' => isset( $tpl['expires_at'] ) ? (int) $tpl['expires_at'] : 0,
 		);
 
+		// A link that still takes payment stays in the list, where staff can delete it.
 		if ( count( $index ) > 50 ) {
-			uasort( $index, function( $a, $b ) {
-				return ( (int) ( $a['created_at'] ?? 0 ) ) <=> ( (int) ( $b['created_at'] ?? 0 ) );
+			$index = array_filter( $index, static function ( $row ) {
+				return (int) ( $row['expires_at'] ?? 0 ) > time();
 			} );
-			$index = array_slice( $index, -50, null, true );
 		}
 
 		update_option( self::INDEX_OPTION, $index, false );
