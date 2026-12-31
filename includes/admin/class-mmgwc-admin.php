@@ -670,6 +670,10 @@ final class MMGWC_Admin {
 			}
 			echo '</p></div>';
 		}
+		$rate = MMGWC_Settings::get( 'enabled', 'no' ) === 'yes' ? MMGWC_Settings_Page::rate_problem() : null;
+		if ( $rate !== null && ! $rate['blocked'] ) {
+			echo '<div class="notice notice-warning"><p><strong>MMG uses an old exchange rate.</strong> ' . esc_html( $rate['text'] ) . '</p></div>';
+		}
 	}
 
 	public static function admin_notices(): void {

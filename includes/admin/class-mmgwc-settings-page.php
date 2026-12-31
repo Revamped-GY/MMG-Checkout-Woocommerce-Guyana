@@ -284,7 +284,21 @@ final class MMGWC_Settings_Page {
 		if ( ! MMGWC_Payment_Context::can_process_currency( $currency ) ) {
 			$problems[] = array( 'text' => 'Your store uses ' . $currency . '. MMG takes GYD, so turn on conversion.', 'section' => 'currency' );
 		}
+		$rate = self::rate_problem();
+		if ( $rate !== null && $rate['blocked'] ) {
+			$problems[] = array( 'text' => $rate['text'], 'section' => 'currency' );
+		}
 		return $problems;
+	}
+
+	/**
+	 * The state of the exchange rate, when the store converts to GYD and the last update failed.
+	 *
+	 * @return array{blocked:bool,text:string}|null
+	 */
+	public static function rate_problem(): ?array {
+		$currency = function_exists( 'get_woocommerce_currency' ) ? (string) get_woocommerce_currency() : '';
+		return $currency !== 'GYD' && MMGWC_Payment_Context::can_process_currency( $currency ) ? MMGWC_FX::problem( $currency ) : null;
 	}
 
 	/**
@@ -435,6 +449,12 @@ final class MMGWC_Settings_Page {
 		if ( ! empty( $approval ) ) {
 			echo '<div class="mmgwc-status is-warning"><p class="mmgwc-status-title"><span class="mmgwc-status-dot" aria-hidden="true"></span>App approval is on but not ready</p>';
 			echo '<ul><li><a href="' . esc_url( $link_base . '#approval' ) . '">' . esc_html( $approval[0]['text'] ) . '</a></li></ul></div>';
+		}
+
+		$rate = $enabled ? self::rate_problem() : null;
+		if ( $rate !== null && ! $rate['blocked'] ) {
+			echo '<div class="mmgwc-status is-warning"><p class="mmgwc-status-title"><span class="mmgwc-status-dot" aria-hidden="true"></span>The exchange rate is not up to date</p>';
+			echo '<ul><li><a href="' . esc_url( admin_url( 'admin.php?page=mmgwc-diagnostics' ) ) . '">' . esc_html( $rate['text'] ) . '</a></li></ul></div>';
 		}
 
 		$orphans = get_option( 'mmgwc_payments_without_order', array() );

@@ -30,6 +30,7 @@ final class MMGWC_FX {
 	 * keeps checkout working for a few days when the feed cannot be used.
 	 */
 	private const LAST_GOOD_OPTION = 'mmgwc_fx_last_good';
+	private const FAILED_OPTION = 'mmgwc_fx_failed';
 	private const MAX_CHANGE = 0.15;
 	private const COMPARE_DAYS = 30;
 	private const FALLBACK_DAYS = 7;
@@ -68,6 +69,9 @@ final class MMGWC_FX {
 			if ( is_array( $cached ) && isset( $cached['rate'] ) && is_numeric( $cached['rate'] ) ) {
 				$cached['cached'] = true;
 				return $cached;
+			}
+			if ( is_array( $cached ) && isset( $cached['failed'] ) ) {
+				throw new RuntimeException( (string) $cached['failed'] );
 			}
 		}
 
@@ -147,9 +151,11 @@ final class MMGWC_FX {
 			$saved          = is_array( $saved ) ? $saved : array();
 			$saved[ $from ] = $payload;
 			update_option( self::LAST_GOOD_OPTION, $saved, false );
+			self::mark_failed( $from, false );
 			return $payload;
 		}
 
+		self::mark_failed( $from, true );
 		$last_good = self::last_good_rate( $from );
 		if ( $last_good !== null && ( time() - (int) $last_good['fetched_at'] ) <= self::FALLBACK_DAYS * DAY_IN_SECONDS ) {
 			$last_good['cached'] = true;
@@ -158,7 +164,53 @@ final class MMGWC_FX {
 			return $last_good;
 		}
 
-		throw new RuntimeException( 'Could not fetch exchange rate for ' . strtoupper( $from ) . ' to GYD. ' . ( $last_error !== '' ? $last_error : '' ) );
+		$message = 'Could not fetch exchange rate for ' . strtoupper( $from ) . ' to GYD. ' . $last_error;
+		if ( ! $force_refresh ) {
+			// The next customers get the answer at once instead of waiting for the feed.
+			set_transient( $cache_key, array( 'failed' => $message ), 15 * MINUTE_IN_SECONDS );
+		}
+		throw new RuntimeException( $message );
+	}
+
+	private static function mark_failed( string $from, bool $failed ): void {
+		$list = get_option( self::FAILED_OPTION, array() );
+		$list = is_array( $list ) ? $list : array();
+		if ( $failed === isset( $list[ $from ] ) ) {
+			return;
+		}
+		if ( $failed ) {
+			$list[ $from ] = time();
+		} else {
+			unset( $list[ $from ] );
+		}
+		update_option( self::FAILED_OPTION, $list, false );
+	}
+
+	/**
+	 * What the store must know while the last try to update the rate failed: that MMG uses an old rate, or that
+	 * customers cannot pay. A rate of less than a day old is not reported, because a short fault passes by itself.
+	 *
+	 * @return array{blocked:bool,text:string}|null
+	 */
+	public static function problem( string $currency ): ?array {
+		$from = strtolower( trim( $currency ) );
+		$failed = get_option( self::FAILED_OPTION, array() );
+		if ( $from === 'gyd' || ! is_array( $failed ) || ! isset( $failed[ $from ] ) ) {
+			return null;
+		}
+		$advice = ' Open Diagnostics and press "Refresh exchange rate". That also accepts a rate that moved more than 15%.';
+		$last = self::last_good_rate( $from );
+		$until = $last === null ? 0 : (int) $last['fetched_at'] + self::FALLBACK_DAYS * DAY_IN_SECONDS;
+		if ( $until < time() ) {
+			return array( 'blocked' => true, 'text' => 'There is no recent exchange rate for ' . strtoupper( $from ) . '.' . $advice );
+		}
+		if ( time() - (int) $last['fetched_at'] < DAY_IN_SECONDS ) {
+			return null;
+		}
+		return array(
+			'blocked' => false,
+			'text'    => sprintf( 'The exchange rate for %1$s could not be updated since %2$s. Customers can pay with MMG until %3$s.', strtoupper( $from ), wp_date( 'j M Y', (int) $last['fetched_at'] ), wp_date( 'j M Y, g:i a', $until ) ) . $advice,
+		);
 	}
 
 	private static function last_good_rate( string $from ): ?array {

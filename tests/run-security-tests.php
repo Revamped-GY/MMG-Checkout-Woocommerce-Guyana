@@ -28,7 +28,9 @@ function get_transient( string $key ) { global $transients; return $transients[ 
 function set_transient( string $key, $value, int $ttl = 0 ): bool { global $transients; $transients[ $key ] = $value; return true; }
 function apply_filters( string $hook, $value ) { return $value; }
 function wp_salt( string $scheme ): string { return 'stored-' . $scheme; }
-function wp_safe_remote_get( string $url, array $args = array() ) { global $feed; return $feed; }
+$requests = 0;
+function wp_safe_remote_get( string $url, array $args = array() ) { global $feed, $requests; $requests++; return $feed; }
+function wp_date( string $format, int $time ): string { return gmdate( $format, $time ); }
 function is_wp_error( $value ): bool { return false; }
 function wp_remote_retrieve_response_code( $response ): int { return $response ? 200 : 500; }
 function wp_remote_retrieve_body( $response ): string { return $response ? (string) json_encode( $response ) : ''; }
@@ -81,6 +83,20 @@ security_check( feed_rate( 160.0, 'usd', true ) === 160.0, 'An administrator can
 security_check( in_array( feed_rate( 1.0, 'usd', true ), array( null, 160.0 ), true ), 'An administrator cannot accept an impossible rate.' );
 $options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - 8 * DAY_IN_SECONDS;
 security_check( feed_rate( 0.0 ) === null, 'A rate older than seven days is not used.' );
+$before = $requests;
+try {
+	MMGWC_FX::get_rate_to_gyd( 'usd' );
+	security_check( false, 'A failed rate is not a rate.' );
+} catch ( RuntimeException $exception ) {
+	security_check( $requests === $before, 'The next customer does not wait for a feed that just failed.' );
+}
+security_check( ( MMGWC_FX::problem( 'USD' )['blocked'] ?? null ) === true, 'The store is told that customers cannot pay without a rate.' );
+$options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - 2 * DAY_IN_SECONDS;
+security_check( feed_rate( 0.0 ) === 160.0 && ( MMGWC_FX::problem( 'USD' )['blocked'] ?? null ) === false, 'The store is told when a rate of two days ago is in use.' );
+$options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - HOUR_IN_SECONDS;
+security_check( feed_rate( 0.0 ) === 160.0 && MMGWC_FX::problem( 'USD' ) === null, 'A short fault of the feed is not reported.' );
+$options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - 2 * DAY_IN_SECONDS;
+security_check( feed_rate( 161.0 ) === 161.0 && MMGWC_FX::problem( 'USD' ) === null && $options['mmgwc_fx_failed'] === array(), 'The warning goes away with the next good rate.' );
 $options['mmgwc_fx_last_good']['usd']['fetched_at'] = time() - 400 * DAY_IN_SECONDS;
 security_check( feed_rate( 260.0 ) === 260.0, 'A rate that was last used more than 30 days ago does not block the currency.' );
 security_check( feed_rate( 230.0, 'eur' ) === 230.0, 'Other currencies use the general limits.' );
