@@ -29,8 +29,6 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 		$this->maybe_migrate_checkout_urls();
 
 
-		// Advanced: allow custom order status mapping on payment complete.
-		add_filter( 'woocommerce_payment_complete_order_status', array( __CLASS__, 'filter_payment_complete_order_status' ), 10, 3 );
 		$this->title = $this->get_option( 'title' );
 		$this->description = $this->get_option( 'description' );
 		$this->enabled = $this->get_option( 'enabled' );
@@ -47,9 +45,6 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 		// WooCommerce's REST API saves gateway settings for anyone who can manage WooCommerce.
 		add_filter( 'woocommerce_gateway_' . $this->id . '_settings_values', array( 'MMGWC_Settings', 'filter_woocommerce_save' ), 10, 2 );
 
-		add_action( 'woocommerce_admin_order_data_after_billing_address', array( $this, 'admin_display_mmg_meta' ) );
-		add_action( 'woocommerce_order_details_after_order_table', array( $this, 'frontend_display_mmg_meta' ) );
-		add_action( 'woocommerce_email_after_order_table', array( $this, 'email_display_mmg_meta' ), 10, 4 );
 	}
 
 	/**
@@ -955,6 +950,11 @@ private function maybe_migrate_checkout_urls(): void {
 	}
 
 	public static function init_background_callbacks(): void {
+		// Scheduled checks and status polls complete orders without building the gateways.
+		add_filter( 'woocommerce_payment_complete_order_status', array( __CLASS__, 'filter_payment_complete_order_status' ), 10, 3 );
+		add_action( 'woocommerce_admin_order_data_after_billing_address', array( __CLASS__, 'admin_display_mmg_meta' ) );
+		add_action( 'woocommerce_order_details_after_order_table', array( __CLASS__, 'frontend_display_mmg_meta' ) );
+		add_action( 'woocommerce_email_after_order_table', array( __CLASS__, 'email_display_mmg_meta' ), 10, 4 );
 		add_action( self::HOSTED_CALLBACK_HOOK, array( __CLASS__, 'process_queued_callback' ), 10, 1 );
 		if ( (string) get_option( self::HOSTED_CALLBACK_QUEUE_MARKER, 'no' ) === 'yes' ) {
 			add_action( 'init', array( __CLASS__, 'recover_in_background' ), 1 );
@@ -1691,7 +1691,7 @@ private function maybe_migrate_checkout_urls(): void {
 		return new WP_Error( 'mmgwc_refunds_not_supported', 'Refunds must be processed in MMG.' );
 	}
 
-	public function admin_display_mmg_meta( $order ) {
+	public static function admin_display_mmg_meta( $order ) {
 		if ( ! $order instanceof WC_Order ) {
 			return;
 		}
@@ -1725,12 +1725,12 @@ private function maybe_migrate_checkout_urls(): void {
 		echo '</p>';
 	}
 
-	public function frontend_display_mmg_meta( $order ) {
+	public static function frontend_display_mmg_meta( $order ) {
 		if ( ! $order instanceof WC_Order ) {
 			return;
 		}
 		// The checkout session ID stays private. It ties MMG's answer to this order.
-		$txn_id = $order->get_meta( MMGWC_META_TXN_ID );
+		$txn_id = $order->get_meta( MMGWC_META_PROCESSED_TXN_ID );
 		if ( ! $txn_id || ! $order->is_paid() ) {
 			return;
 		}
@@ -1745,11 +1745,11 @@ private function maybe_migrate_checkout_urls(): void {
 		echo '</section>';
 	}
 
-	public function email_display_mmg_meta( $order, $sent_to_admin, $plain_text, $email ) {
+	public static function email_display_mmg_meta( $order, $sent_to_admin, $plain_text, $email ) {
 		if ( ! $order instanceof WC_Order ) {
 			return;
 		}
-		$txn_id = $order->get_meta( MMGWC_META_TXN_ID );
+		$txn_id = $order->get_meta( MMGWC_META_PROCESSED_TXN_ID );
 		if ( ! $txn_id ) {
 			return;
 		}
