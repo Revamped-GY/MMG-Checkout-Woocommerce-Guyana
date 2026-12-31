@@ -220,6 +220,7 @@ final class MMGWC_Exports {
 			'MMG Transaction ID',
 			'Result Code',
 			'Status',
+			'Method',
 		) );
 
 		$limit  = 500;
@@ -229,7 +230,7 @@ final class MMGWC_Exports {
 			'limit'          => $limit,
 			'offset'         => 0,
 			'return'         => 'objects',
-			'payment_method' => 'mmg_checkout',
+			'payment_method' => MMGWC_Payment_Context::METHODS,
 			'orderby'        => 'date',
 			'order'          => 'DESC',
 		);
@@ -262,10 +263,6 @@ final class MMGWC_Exports {
 					if ( ! $order instanceof WC_Order ) {
 						continue;
 					}
-					// Query already filters to mmg_checkout, kept as defence in depth.
-					if ( $order->get_payment_method() !== 'mmg_checkout' ) {
-						continue;
-					}
 
 					$created = $order->get_date_created();
 					$created_ts = ( $created instanceof WC_DateTime ) ? (int) $created->getTimestamp() : 0;
@@ -293,18 +290,15 @@ final class MMGWC_Exports {
 					$amount   = (string) $order->get_total();
 					$currency = (string) $order->get_currency();
 
-					$txn_id      = (string) $order->get_meta( MMGWC_META_TXN_ID );
+					$method      = (string) $order->get_payment_method();
+					$txn_id      = (string) $order->get_meta( $method === 'mmg_transfer' ? MMGWC_Transaction_Claim::TRANSFER_META : MMGWC_META_TXN_ID );
 					$result_code = (string) $order->get_meta( MMGWC_META_RESULT_CODE );
 					$status_slug = (string) $order->get_status();
 
-					$mmg_amount_gyd = (string) $order->get_meta( MMGWC_META_MMG_AMOUNT_GYD );
+					$mmg_amount_gyd = MMGWC_Payment_Context::gyd_amount( $order );
 					$fx_rate        = (string) $order->get_meta( MMGWC_META_FX_RATE );
 					$fx_date        = (string) $order->get_meta( MMGWC_META_FX_DATE );
 					$rounding_delta = (string) $order->get_meta( MMGWC_META_MMG_ROUNDING_DELTA );
-
-					if ( $mmg_amount_gyd === '' && strtoupper( $currency ) === 'GYD' ) {
-						$mmg_amount_gyd = $amount;
-					}
 
 					self::csv_row( $out, array(
 						$id,
@@ -320,6 +314,7 @@ final class MMGWC_Exports {
 						$txn_id,
 						$result_code,
 						$status_slug,
+						$method,
 					) );
 				}
 
@@ -416,7 +411,7 @@ final class MMGWC_Exports {
 			'limit'          => $limit,
 			'offset'         => 0,
 			'return'         => 'objects',
-			'payment_method' => 'mmg_checkout',
+			'payment_method' => MMGWC_Payment_Context::METHODS,
 			'orderby'        => 'date',
 			'order'          => 'DESC',
 		);
@@ -434,10 +429,6 @@ final class MMGWC_Exports {
 				$stop_all = false;
 				foreach ( $orders as $order ) {
 					if ( ! $order instanceof WC_Order ) {
-						continue;
-					}
-					// Query already filters to mmg_checkout, kept as defence in depth.
-					if ( $order->get_payment_method() !== 'mmg_checkout' ) {
 						continue;
 					}
 
@@ -475,8 +466,9 @@ final class MMGWC_Exports {
 					$agg[ $month ]['orders']++;
 
 					$status_slug = (string) $order->get_status();
-					if ( in_array( $status_slug, array( 'processing', 'completed' ), true ) ) {
+					if ( in_array( $status_slug, wc_get_is_paid_statuses(), true ) ) {
 						$agg[ $month ]['paid']++;
+						$agg[ $month ]['total_gyd'] += (float) MMGWC_Payment_Context::gyd_amount( $order );
 					} elseif ( $status_slug === 'failed' ) {
 						$agg[ $month ]['failed']++;
 					} elseif ( $status_slug === 'cancelled' ) {
@@ -486,13 +478,6 @@ final class MMGWC_Exports {
 					} else {
 						$agg[ $month ]['pending']++;
 					}
-
-					$currency = (string) $order->get_currency();
-					$mmg_amount_gyd = (string) $order->get_meta( MMGWC_META_MMG_AMOUNT_GYD );
-					if ( $mmg_amount_gyd === '' && strtoupper( $currency ) === 'GYD' ) {
-						$mmg_amount_gyd = (string) $order->get_total();
-					}
-					$agg[ $month ]['total_gyd'] += (float) $mmg_amount_gyd;
 				}
 
 				if ( $stop_all ) {
