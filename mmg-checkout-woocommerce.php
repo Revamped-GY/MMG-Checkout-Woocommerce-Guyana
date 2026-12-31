@@ -163,6 +163,9 @@ add_action( 'admin_init', function() {
 			// Every page reads the feature switches.
 			wp_set_option_autoload( MMGWC_Features::OPTION_FLAGS, true );
 		}
+		if ( class_exists( 'MMGWC_QR_Payments' ) ) {
+			MMGWC_QR_Payments::save_cached_links();
+		}
 		// Encrypts credentials that were saved before the plugin encrypted them.
 		$settings = MMGWC_Settings::get_all();
 		if ( ! empty( $settings ) ) {

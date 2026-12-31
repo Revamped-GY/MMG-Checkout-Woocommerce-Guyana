@@ -15,6 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class MMGWC_QR_Payments {
 	private const TRANSIENT_PREFIX = 'mmgwc_qr_tpl_';
+	private const LINK_PREFIX = 'mmgwc_qr_link_';
 	private const ORDER_LOCK_PREFIX = 'mmgwc_qr_order_lock_';
 	private const VISITOR_COOKIE = 'mmgwc_qr_visitor';
 	private const MAX_OPEN_ORDERS = 20;
@@ -489,22 +490,60 @@ final class MMGWC_QR_Payments {
 	 */
 	private static function get_template( string $token, bool $fresh = false ) {
 		$key = self::TRANSIENT_PREFIX . $token;
-		if ( $fresh && wp_using_ext_object_cache() ) {
-			return wp_cache_get( $key, 'transient', true );
-		}
 		if ( $fresh ) {
 			wp_cache_delete( '_transient_' . $key, 'options' );
 			wp_cache_delete( '_transient_timeout_' . $key, 'options' );
+			wp_cache_delete( self::LINK_PREFIX . $token, 'options' );
 		}
-		return get_transient( $key );
+		$tpl = $fresh && wp_using_ext_object_cache() ? wp_cache_get( $key, 'transient', true ) : get_transient( $key );
+		if ( is_array( $tpl ) ) {
+			return $tpl;
+		}
+		// The cache was emptied before the link expired. Only a link that staff can still see and delete opens.
+		$index = get_option( self::INDEX_OPTION, array() );
+		$saved = is_array( $index ) && isset( $index[ $token ] ) ? get_option( self::LINK_PREFIX . $token, false ) : false;
+		return is_array( $saved ) && ! self::is_expired( $saved ) ? $saved : false;
+	}
+
+	private static function is_expired( array $tpl ): bool {
+		return (int) ( $tpl['expires_at'] ?? 0 ) < time();
+	}
+
+	/**
+	 * Versions before 2.21.1 kept links in the cache only.
+	 */
+	public static function save_cached_links(): void {
+		foreach ( array_keys( (array) get_option( self::INDEX_OPTION, array() ) ) as $token ) {
+			$tpl = get_transient( self::TRANSIENT_PREFIX . $token );
+			if ( is_array( $tpl ) ) {
+				update_option( self::LINK_PREFIX . $token, $tpl, false );
+			}
+		}
+	}
+
+	public static function delete_expired_links(): void {
+		$kept = 0;
+		do {
+			$keys = (array) MMGWC_Atomic_Option::keys_with_prefix( self::LINK_PREFIX, 100, $kept );
+			foreach ( $keys as $key ) {
+				$tpl = get_option( $key );
+				if ( is_array( $tpl ) && ! self::is_expired( $tpl ) ) {
+					$kept++;
+				} elseif ( ! delete_option( $key ) ) {
+					$kept++;
+				}
+			}
+		} while ( count( $keys ) === 100 );
 	}
 
 	private static function set_template( string $token, array $tpl, int $ttl ): void {
+		update_option( self::LINK_PREFIX . $token, $tpl, false );
 		set_transient( self::TRANSIENT_PREFIX . $token, $tpl, $ttl );
 	}
 
 	public static function delete_template( string $token ): void {
 		delete_transient( self::TRANSIENT_PREFIX . $token );
+		delete_option( self::LINK_PREFIX . $token );
 		self::index_remove( $token );
 	}
 

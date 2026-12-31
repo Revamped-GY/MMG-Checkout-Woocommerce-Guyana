@@ -8,6 +8,7 @@ final class MMGWC_Maintenance {
 	public static function init(): void {
 		add_action( 'mmgwc_rotate_logs', array( __CLASS__, 'rotate_logs' ) );
 		add_action( 'mmgwc_rotate_logs', array( __CLASS__, 'delete_old_checkout_sessions' ) );
+		add_action( 'mmgwc_rotate_logs', array( __CLASS__, 'delete_expired_links' ) );
 	}
 
 	public static function activate(): void {
@@ -44,6 +45,12 @@ final class MMGWC_Maintenance {
 	public static function delete_old_checkout_sessions(): void {
 		if ( class_exists( 'WC_Gateway_MMGWC' ) ) {
 			WC_Gateway_MMGWC::delete_old_checkout_sessions();
+		}
+	}
+
+	public static function delete_expired_links(): void {
+		if ( class_exists( 'MMGWC_QR_Payments' ) ) {
+			MMGWC_QR_Payments::delete_expired_links();
 		}
 	}
 

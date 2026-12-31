@@ -122,7 +122,32 @@ set( $next, 'refunded' );
 check( visit( $token, 'bob' ) === $next && count( $T->orders ) === 2, 'A refund does not open it again' );
 check( strpos( MMGWC_QR_Payments::public_link( $token ), $token ) !== false, 'The printed link holds the token and no order' );
 
+// A store that empties its cache keeps its printed links.
+$read = new ReflectionMethod( 'MMGWC_QR_Payments', 'get_template' );
+$read->setAccessible( true );
+$token = link_for( 'no' );
+$ann = visit( $token, 'ann' );
+$T->transients = array();
+check( is_array( $read->invoke( null, $token ) ) && visit( $token, 'ann' ) === $ann, 'A link and its open orders outlive an emptied cache' );
+$option = 'mmgwc_qr_link_' . $token;
+$saved = $wpdb->rows[ $option ];
+$T->transients = array();
+$index = $wpdb->rows['mmgwc_qr_templates_index'];
+$wpdb->rows['mmgwc_qr_templates_index'] = array();
+check( $read->invoke( null, $token ) === false, 'A saved link that is not in the list does not open' );
+$wpdb->rows['mmgwc_qr_templates_index'] = $index;
+do_action( 'mmgwc_rotate_logs' );
+check( isset( $wpdb->rows[ $option ] ), 'The daily clean-up keeps an open link' );
+$wpdb->rows[ $option ]['expires_at'] = time() - 1;
+check( $read->invoke( null, $token ) === false, 'An expired link does not open' );
+do_action( 'mmgwc_rotate_logs' );
+check( ! isset( $wpdb->rows[ $option ] ), 'The daily clean-up deletes an expired link' );
+$T->transients[ 'mmgwc_qr_tpl_' . $token ] = $saved;
+MMGWC_QR_Payments::save_cached_links();
+check( $wpdb->rows[ $option ] === $saved, 'An update saves the links that an earlier version kept in the cache only' );
+
 MMGWC_QR_Payments::delete_template( $token );
+check( ! isset( $wpdb->rows[ $option ] ), 'Deleting a link deletes its saved copy' );
 check( visit( $token ) === 0 && get_transient( 'mmgwc_qr_tpl_' . $token ) === false, 'A deleted link stays deleted' );
 
 echo $failures ? "{$failures} QR order tests failed.\n" : "All QR order tests passed.\n";
