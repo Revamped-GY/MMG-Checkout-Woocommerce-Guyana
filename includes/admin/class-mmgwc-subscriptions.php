@@ -66,7 +66,7 @@ final class MMGWC_Subscriptions_Admin {
 			'reminder_waiting' => 'No reminder was sent. The last renewal payment still has no final result. Complete its order if it was paid or cancel it if it was not.',
 			'reminder_failed'  => 'The reminder could not be sent. Check the subscriber and the logs.',
 			'due_updated'      => 'Next due date updated.',
-			'select_product'   => 'Select a product first.',
+			'select_product'   => 'Select a product first. Choose the product itself, not one of its variations.',
 			'product_saved'    => 'Saved subscription settings to product.',
 		);
 		if ( isset( $known_notices[ $notice_key ] ) ) {
@@ -212,7 +212,7 @@ final class MMGWC_Subscriptions_Admin {
 		echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '" />';
 
 		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-sub-product-id">Product</label>';
-		echo '<select id="mmgwc-sub-product-id" name="product_id" class="wc-product-search" data-placeholder="Search products" data-action="woocommerce_json_search_products_and_variations"></select></div>';
+		echo '<select id="mmgwc-sub-product-id" name="product_id" class="wc-product-search" data-placeholder="Search products" data-action="woocommerce_json_search_products"></select><p class="mmgwc-hint">Applies to all variations of the product.</p></div>';
 
 		echo '<div class="mmgwc-grid">';
 		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-sub-interval-count">Renews every</label><div class="mmgwc-inline-fields">';
@@ -424,7 +424,9 @@ final class MMGWC_Subscriptions_Admin {
 		check_admin_referer( 'mmgwc_subs_bulk_product' );
 
 		$product_id = isset( $_POST['product_id'] ) ? absint( $_POST['product_id'] ) : 0;
-		if ( $product_id <= 0 || ! wc_get_product( $product_id ) ) {
+		$product = $product_id > 0 ? wc_get_product( $product_id ) : null;
+		// Subscriptions belong to the product. Settings on one variation have no effect.
+		if ( ! $product || $product->get_parent_id() > 0 ) {
 			wp_safe_redirect( admin_url( 'admin.php?page=mmgwc-subscriptions&mmgwc_notice=select_product' ) );
 			exit;
 		}
