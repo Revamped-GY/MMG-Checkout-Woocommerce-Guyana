@@ -7,6 +7,7 @@
 error_reporting( E_ALL & ~E_DEPRECATED );
 define( 'ABSPATH', __DIR__ . '/' );
 foreach ( array( 'MINUTE' => 60, 'HOUR' => 3600, 'DAY' => 86400 ) as $unit => $seconds ) { define( $unit . '_IN_SECONDS', $seconds ); }
+define( 'ARRAY_A', 'ARRAY_A' );
 define( 'AUTH_KEY', 'test-auth' );
 define( 'SECURE_AUTH_SALT', 'test-salt' );
 const EP_ROOT = 64;
@@ -47,11 +48,18 @@ class DB {
 		if ( strpos( $q, 'DELETE' ) === 0 ) { if ( ( $this->rows[ $a[0] ] ?? null ) !== $a[1] ) { return 0; } unset( $this->rows[ $a[0] ] ); return 1; }
 		return 0;
 	}
+	// The subscriptions table.
+	public $subs = array(); public $table = true;
+	function get_charset_collate() { return ''; }
+	function update( $t, $d, $w ) { if ( ! $this->table ) { return false; } $id = $w['id']; if ( ! isset( $this->subs[ $id ] ) || $this->subs[ $id ] === $d + $this->subs[ $id ] && array_intersect_key( $this->subs[ $id ], $d ) == $d ) { return 0; } $this->subs[ $id ] = array_merge( $this->subs[ $id ], $d ); return 1; }
+	function insert( $t, $d ) { if ( ! $this->table ) { return false; } $id = count( $this->subs ) + 1; $this->subs[ $id ] = $d + array( 'id' => $id, 'meta' => null, 'renewal_order_id' => null, 'renewal_order_created_at' => null ); return 1; }
+	function get_row( $s, $o = 'OBJECT' ) { preg_match_all( '/(\w+) = %/', $s[0], $m ); foreach ( $this->subs as $row ) { $hit = true; foreach ( $m[1] as $i => $column ) { $hit = $hit && (string) $row[ $column ] === (string) $s[1][ $i ]; } if ( $hit ) { return $o === 'ARRAY_A' ? $row : (object) $row; } } return null; }
+	function get_results( $s ) { return array_values( array_filter( $this->subs, static function ( $row ) use ( $s ) { return $row['id'] > $s[1][0] && in_array( $row['status'], array( 'active', 'due', 'overdue' ), true ); } ) ); }
 	function get_var( $s ) { return is_array( $s ) ? ( $this->rows[ $s[1][0] ] ?? null ) : null; }
 	function get_col( $s ) { $p = rtrim( $s[1][0], '%' ); return array_slice( array_values( array_filter( array_keys( $this->rows ), fn( $k ) => strpos( $k, $p ) === 0 ) ), $s[1][2] ?? 0, $s[1][1] ); }
 }
 $wpdb = new DB();
-$T = (object) array( 'now' => 0, 'orders' => array(), 'cron' => array(), 'http' => null, 'styles' => array(), 'scripts' => array(), 'notices' => array(), 'log' => array(), 'transients' => array(), 'emails' => array(), 'is_admin' => false, 'fail_save' => false, 'cart' => null );
+$T = (object) array( 'now' => 0, 'orders' => array(), 'cron' => array(), 'http' => null, 'styles' => array(), 'scripts' => array(), 'notices' => array(), 'log' => array(), 'transients' => array(), 'emails' => array(), 'is_admin' => false, 'fail_save' => false, 'cart' => null, 'products' => array(), 'post_meta' => array(), 'mail' => array() );
 function get_option( $k, $d = false ) { global $wpdb; if ( empty( $wpdb->auto[ $k ] ) ) { $wpdb->reads[ $k ] = ( $wpdb->reads[ $k ] ?? 0 ) + 1; } return array_key_exists( $k, $wpdb->rows ) ? $wpdb->rows[ $k ] : $d; }
 function update_option( $k, $v, $a = null ) { global $wpdb; $old = $wpdb->rows[ $k ] ?? null; $v = apply_filters( 'pre_update_option_' . $k, $v, $old, $k ); if ( $old === $v ) { return false; } $wpdb->rows[ $k ] = $v; return true; }
 function delete_option( $k ) { global $wpdb; unset( $wpdb->rows[ $k ] ); return true; }
@@ -62,6 +70,10 @@ function wp_next_scheduled( $h, $a = array() ) { global $T; foreach ( $T->cron a
 function wp_schedule_single_event( $t, $h, $a = array() ) { global $T; $T->cron[] = array( $t, $h, $a ); return true; }
 function wp_schedule_event() { return true; }
 function wp_clear_scheduled_hook( $h, $a = array() ) { global $T; $T->cron = array_values( array_filter( $T->cron, fn( $c ) => ! ( $c[1] === $h && $c[2] === $a ) ) ); }
+function get_post_meta( $id, $k, $single = false ) { global $T; return $T->post_meta[ $id ][ $k ] ?? ''; } function get_the_ID() { return 0; }
+function current_time( $f ) { return gmdate( $f === 'mysql' ? 'Y-m-d H:i:s' : $f, time() - 4 * HOUR_IN_SECONDS ); } function wp_date( $f, $t = null ) { return gmdate( $f, ( $t ?? time() ) - 4 * HOUR_IN_SECONDS ); } function date_i18n( $f, $t ) { return gmdate( $f, $t ); }
+function sanitize_email( $v ) { return trim( $v ); } function is_email( $v ) { return strpos( $v, '@' ) !== false; } function get_user_by() { return false; } function get_bloginfo() { return 'Shop'; }
+function wp_mail( $to, $subject, $body, $headers = array() ) { global $T; $T->mail[] = array( $to, $subject, $body ); return true; }
 function wp_json_encode( $v, $f = 0 ) { return json_encode( $v, $f ); }
 function wp_parse_url( $u, $c = -1 ) { return parse_url( $u, $c ); }
 function wp_parse_str( $s, &$r ) { parse_str( $s, $r ); }
@@ -69,7 +81,7 @@ function add_query_arg( $a, $u ) { return $u . ( strpos( $u, '?' ) === false ? '
 function wp_salt( $s = '' ) { return 'salt' . $s; }
 function wp_generate_uuid4() { return '11111111-1111-4111-8111-111111111111'; }
 function wp_unslash( $v ) { return $v; } function wp_kses_post( $v ) { return $v; } function wpautop( $v ) { return "<p>$v</p>"; }
-function esc_html( $v ) { return htmlspecialchars( (string) $v ); } function esc_attr( $v ) { return htmlspecialchars( (string) $v ); } function esc_url( $v ) { return $v; } function esc_url_raw( $v ) { return $v; }
+function esc_html( $v ) { return htmlspecialchars( (string) $v ); } function esc_attr( $v ) { return htmlspecialchars( (string) $v ); } function esc_url( $v ) { return str_replace( '&', '&#038;', $v ); } function esc_url_raw( $v ) { return $v; }
 function sanitize_text_field( $v ) { return trim( strip_tags( $v ) ); } function sanitize_key( $v ) { return strtolower( preg_replace( '/[^a-zA-Z0-9_\-]/', '', $v ) ); }
 function wp_strip_all_tags( $v ) { return strip_tags( (string) $v ); }
 function absint( $v ) { return abs( (int) $v ); } function trailingslashit( $v ) { return rtrim( $v, '/' ) . '/'; }
@@ -98,11 +110,18 @@ function get_woocommerce_currency() { return 'GYD'; }
 function wc_get_is_paid_statuses() { return array( 'processing', 'completed' ); }
 function wc_get_order_statuses() { return array( 'wc-pending' => 'Pending payment', 'wc-processing' => 'Processing', 'wc-on-hold' => 'On hold', 'wc-completed' => 'Completed', 'wc-cancelled' => 'Cancelled', 'wc-refunded' => 'Refunded', 'wc-failed' => 'Failed' ); }
 function wc_format_decimal( $v, $d = 2 ) { return number_format( (float) $v, $d, '.', '' ); }
-function wc_price( $v ) { return '$' . number_format( $v ); } function wc_clean( $v ) { return trim( $v ); }
+function wc_price( $v ) { return '<bdi>&#36;' . number_format( $v ) . '</bdi>'; } function wc_clean( $v ) { return trim( $v ); }
 function wc_add_notice( $m, $t = '' ) { global $T; $T->notices[] = $m; }
 function wc_get_order( $id ) { global $T; return isset( $T->orders[ (int) $id ] ) ? WC_Order::load( (int) $id ) : false; }
 function wc_get_orders( $q ) { global $T; $out = array(); foreach ( $T->orders as $id => $row ) { if ( isset( $q['meta_key'] ) && ! in_array( (string) ( $row['meta'][ $q['meta_key'] ] ?? "\0" ), array_map( 'strval', (array) $q['meta_value'] ), true ) ) { continue; }
 	if ( isset( $q['status'] ) && $q['status'] !== 'any' && ! in_array( 'wc-' . $row['status'], (array) $q['status'], true ) ) { continue; } $out[] = $id; } return $out; }
+class WC_Order_Item_Product { public $product, $total, $qty; function __construct( $product, $total, $qty = 1 ) { $this->product = $product; $this->total = $total; $this->qty = $qty; }
+	function get_product() { return wc_get_product( $this->product ); } function get_product_id() { return wc_product( $this->product )['parent'] ?: $this->product; } function get_variation_id() { return wc_product( $this->product )['parent'] ? $this->product : 0; }
+	function get_quantity() { return $this->qty; } function get_total() { return $this->total; } function get_subtotal() { return $this->total; } function set_subtotal() {} function set_total( $v ) { $this->total = $v; } function save() {} }
+class WC_Product { public $id; function __construct( $id ) { $this->id = $id; } function get_id() { return $this->id; } function get_name() { return "Product {$this->id}"; } function get_parent_id() { return wc_product( $this->id )['parent']; } function get_status() { return 'publish'; } }
+function wc_product( $id ) { global $T; return ( $T->products[ $id ] ?? array() ) + array( 'parent' => 0 ); }
+function wc_get_product( $id ) { global $T; return isset( $T->products[ (int) $id ] ) ? new WC_Product( (int) $id ) : false; }
+function wc_create_order( $a = array() ) { global $T; if ( $T->fail_save ) { $o = new WC_Order(); $o->id = 0; return $o; } $id = max( array_merge( array( 1000 ), array_keys( $T->orders ) ) ) + 1; return WC_Order::make( $id, array( 'customer' => $a['customer_id'] ?? 0, 'via' => '', 'total' => 0 ) ); }
 class WC_Payment_Gateway { public $id, $settings = array(), $form_fields = array(), $enabled = 'no', $title, $description, $icon, $has_fields, $supports, $method_title, $method_description;
 	function get_option_key() { return "woocommerce_{$this->id}_settings"; }
 	function init_settings() { $s = get_option( $this->get_option_key(), null ); $this->settings = is_array( $s ) ? $s : array_map( fn( $f ) => $f['default'] ?? '', $this->form_fields ); }
@@ -112,14 +131,15 @@ class WC_Payment_Gateway { public $id, $settings = array(), $form_fields = array
 // Order object: loaded copies do not share changes until save(), as in WooCommerce. The status, payment_complete()
 // and e-mail steps follow WooCommerce 11.3.1.
 class WC_Order { public $id, $d, $base; private $transition = false;
-	static function make( $id, $a = array() ) { global $T; $T->orders[ $id ] = array_merge( array( 'status' => 'pending', 'total' => 500.0, 'currency' => 'GYD', 'method' => 'mmg_checkout', 'title' => 'MMG', 'paid' => null, 'completed' => null, 'via' => 'checkout', 'meta' => array(), 'notes' => array(), 'virtual' => false ), $a ); return self::load( $id ); }
+	static function make( $id, $a = array() ) { global $T; $T->orders[ $id ] = array_merge( array( 'status' => 'pending', 'total' => 500.0, 'currency' => 'GYD', 'method' => 'mmg_checkout', 'title' => 'MMG', 'paid' => null, 'completed' => null, 'via' => 'checkout', 'meta' => array(), 'notes' => array(), 'virtual' => false, 'customer' => 0, 'items' => array() ), $a ); return self::load( $id ); }
 	static function load( $id ) { global $T; $o = new self(); $o->id = $id; $o->d = $o->base = $T->orders[ $id ]; return $o; }
-	function get_customer_id() { return 0; } function get_items() { return array(); } function get_billing_email() { return 'a@example.test'; } function get_formatted_billing_full_name() { return 'A'; }
+	function get_customer_id() { return $this->d['customer']; } function get_items() { return $this->d['items']; } function get_item( $id ) { return $this->d['items'][ $id - 1 ] ?? false; } function get_coupon_codes() { return array(); }
+	function set_billing_email() {} function add_product( $product, $qty ) { $this->d['items'][] = new WC_Order_Item_Product( $product->get_id(), 5000 * $qty, $qty ); return count( $this->d['items'] ); } function calculate_totals() { $this->d['total'] = array_sum( array_map( static function ( $item ) { return $item->total; }, $this->d['items'] ) ); } function get_billing_email() { return 'a@example.test'; } function get_formatted_billing_full_name() { return 'A'; }
 	function get_id() { return $this->id; } function get_order_number() { return $this->id; } function get_total() { return $this->d['total']; } function get_currency() { return $this->d['currency']; }
 	function get_payment_method( $c = '' ) { return $this->d['method']; } function get_payment_method_title() { return $this->d['title']; } function get_status() { return $this->d['status']; } function get_created_via() { return $this->d['via']; } function get_date_paid() { return $this->d['paid']; }
 	function is_paid() { return in_array( $this->d['status'], wc_get_is_paid_statuses(), true ); } function needs_payment() { return in_array( $this->d['status'], array( 'pending', 'failed' ), true ) && $this->d['total'] > 0; }
 	function has_status( $s ) { return in_array( $this->d['status'], (array) $s, true ); } function needs_processing() { return ! $this->d['virtual']; }
-	function get_order_key() { return 'wc_key'; } function get_checkout_payment_url() { return "https://shop.example/order-pay/{$this->id}"; } function get_checkout_order_received_url() { return "https://shop.example/order-received/{$this->id}"; }
+	function get_order_key() { return 'wc_key'; } function get_checkout_payment_url() { return "https://shop.example/order-pay/{$this->id}/?pay_for_order=true&key=wc_order_{$this->id}"; } function get_checkout_order_received_url() { return "https://shop.example/order-received/{$this->id}"; }
 	function get_meta( $k ) { return $this->d['meta'][ $k ] ?? ''; } function update_meta_data( $k, $v ) { $this->d['meta'][ $k ] = $v; } function delete_meta_data( $k ) { unset( $this->d['meta'][ $k ] ); }
 	function add_order_note( $n ) { global $T; $T->orders[ $this->id ]['notes'][] = $n; }
 	function set_payment_method( $m, $t = '' ) { $this->d['method'] = $m; $this->d['title'] = $t; }
