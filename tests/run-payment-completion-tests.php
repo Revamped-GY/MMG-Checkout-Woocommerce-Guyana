@@ -148,7 +148,54 @@ foreach ( queue_keys() as $key ) {
 	do_action( 'mmgwc_process_hosted_callback', $key );
 }
 check( status( 31 ) === 'completed' && status( 30 ) === 'on-hold' && substr_count( notes( 30 ), 'paid order #31' ) === 1, 'The background check pays the order and holds the transfer order' );
-check( preg_grep( '/^mmgwc_claim_takeover_/', array_keys( $wpdb->rows ) ) === array(), 'Nothing is left to finish' );
+$open_takeovers = static function (): int {
+	global $wpdb;
+	return count( preg_grep( '/^mmgwc_claim_takeover_/', array_keys( $wpdb->rows ) ) );
+};
+check( $open_takeovers() === 0, 'Nothing is left to finish' );
+
+// The same, but the transfer order cannot be saved.
+WC_Order::make( 32, array( 'method' => 'mmg_transfer', 'status' => 'processing', 'meta' => array( '_mmg_transfer_transaction_id' => '1000032' ) ) );
+MMGWC_Transaction_Claim::reserve( '1000032', 32 );
+$unsaved = 32;
+add_action( 'woocommerce_before_order_object_save', static function ( $order ) {
+	global $T, $unsaved;
+	$T->fail_save = $order->get_id() === $unsaved;
+}, 1 );
+$session = hosted_order( 33 );
+$gateway->handle_mmg_response_for_order( wc_get_order( 33 ), callback( $session, '1000032' ) );
+check( status( 33 ) === 'completed' && status( 32 ) === 'processing' && $open_takeovers() === 1, 'A transfer order that could not be put on hold is remembered' );
+$unsaved = 0;
+do_action( 'mmgwc_rotate_logs' );
+check( status( 32 ) === 'on-hold' && $open_takeovers() === 0, 'The daily job puts it on hold' );
+$T->orders[32]['status'] = 'processing';
+do_action( 'mmgwc_rotate_logs' );
+check( status( 32 ) === 'processing', 'An order that staff released later is left alone' );
+
+// Staff gave the transfer order another transaction ID before the hold was finished.
+WC_Order::make( 34, array( 'method' => 'mmg_transfer', 'status' => 'processing', 'meta' => array( '_mmg_transfer_transaction_id' => '1000099' ) ) );
+$takeover = 'mmgwc_claim_takeover_' . hash( 'sha256', '1000034' );
+$wpdb->rows[ $takeover ] = '34>35';
+MMGWC_Transaction_Claim::finish_takeover( '1000034', 35 );
+check( status( 34 ) === 'processing' && notes( 34 ) === '' && $open_takeovers() === 0, 'An order with a new transaction ID is not put on hold' );
+
+// The transfer order cannot be read while MMG reports the payment.
+WC_Order::make( 36, array( 'method' => 'mmg_transfer', 'status' => 'processing', 'meta' => array( '_mmg_transfer_transaction_id' => '1000036' ) ) );
+MMGWC_Transaction_Claim::reserve( '1000036', 36 );
+$session = hosted_order( 37 );
+$unread = $T->orders[36];
+unset( $T->orders[36] );
+$wpdb->last_error = 'Lost connection';
+try {
+	$gateway->handle_mmg_response_for_order( wc_get_order( 37 ), callback( $session, '1000036' ) );
+} catch ( RuntimeException $e ) {
+	unset( $e );
+}
+check( status( 37 ) === 'pending' && count( queue_keys() ) === 1, 'A payment is checked again when the order that holds its ID cannot be read' );
+$wpdb->last_error = '';
+$T->orders[36] = $unread;
+do_action( 'mmgwc_process_hosted_callback', queue_keys()[0] );
+check( status( 37 ) === 'completed' && status( 36 ) === 'on-hold' && queue_keys() === array(), 'The next check pays the order' );
 
 // A payment MMG confirmed never stays pending, where WooCommerce cancels it or the customer pays again.
 $session = hosted_order( 7 );
