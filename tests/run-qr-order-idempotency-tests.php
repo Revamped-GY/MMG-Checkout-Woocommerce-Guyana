@@ -146,6 +146,18 @@ $T->transients[ 'mmgwc_qr_tpl_' . $token ] = $saved;
 MMGWC_QR_Payments::save_cached_links();
 check( $wpdb->rows[ $option ] === $saved, 'An update saves the links that an earlier version kept in the cache only' );
 
+// Staff delete a link while an order is made for it.
+$raced = link_for( 'no' );
+$deleted = false;
+add_action( 'woocommerce_before_order_object_save', static function () use ( $raced, &$deleted ) {
+	if ( ! $deleted ) {
+		$deleted = true;
+		MMGWC_QR_Payments::delete_template( $raced );
+	}
+} );
+visit( $raced, 'ann' );
+check( $deleted && $read->invoke( null, $raced, true ) === false && ! isset( $wpdb->rows[ 'mmgwc_qr_link_' . $raced ] ), 'A link deleted while an order is made for it does not come back' );
+
 MMGWC_QR_Payments::delete_template( $token );
 check( ! isset( $wpdb->rows[ $option ] ), 'Deleting a link deletes its saved copy' );
 check( visit( $token ) === 0 && get_transient( 'mmgwc_qr_tpl_' . $token ) === false, 'A deleted link stays deleted' );

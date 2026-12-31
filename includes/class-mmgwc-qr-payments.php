@@ -335,7 +335,10 @@ final class MMGWC_QR_Payments {
 					self::mark_used( $order );
 					$tpl['open_orders'][ $tpl['order_id'] ] = self::visitor( true );
 				}
-				self::set_template( $token, $tpl, max( 60, $ttl_seconds ) );
+				// Staff can delete the link while the order is made. Saving it would bring the link back.
+				if ( is_array( self::get_template( $token, true ) ) ) {
+					self::set_template( $token, $tpl, max( 60, $ttl_seconds ) );
+				}
 				return $order;
 			}
 
@@ -494,6 +497,7 @@ final class MMGWC_QR_Payments {
 			wp_cache_delete( '_transient_' . $key, 'options' );
 			wp_cache_delete( '_transient_timeout_' . $key, 'options' );
 			wp_cache_delete( self::LINK_PREFIX . $token, 'options' );
+			wp_cache_delete( self::INDEX_OPTION, 'options' );
 		}
 		$tpl = $fresh && wp_using_ext_object_cache() ? wp_cache_get( $key, 'transient', true ) : get_transient( $key );
 		if ( is_array( $tpl ) ) {
