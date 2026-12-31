@@ -295,12 +295,11 @@ final class MMGWC_Menu {
 
 	/** @return string[] The plugin's readable log files, newest first. */
 	private static function log_files(): array {
-		$logging = '\\Automattic\\WooCommerce\\Utilities\\LoggingUtil';
-		$directory = method_exists( $logging, 'get_log_directory' ) ? $logging::get_log_directory() : ( defined( 'WC_LOG_DIR' ) ? WC_LOG_DIR : '' );
-		if ( (string) $directory === '' ) {
+		$directory = MMGWC_Maintenance::get_log_dir();
+		if ( $directory === '' ) {
 			return array();
 		}
-		$files = glob( trailingslashit( $directory ) . MMGWC_LOG_SOURCE . '-*.log' );
+		$files = glob( $directory . MMGWC_LOG_SOURCE . '-*.log' );
 		$files = array_filter( (array) $files, 'is_readable' );
 		usort( $files, static function ( string $a, string $b ): int { return (int) filemtime( $b ) <=> (int) filemtime( $a ); } );
 		return $files;
