@@ -157,6 +157,10 @@ add_action( 'admin_init', function() {
 	$stored = get_option( 'mmgwc_version' );
 	if ( $stored !== MMGWC_VERSION ) {
 		flush_rewrite_rules();
+		if ( function_exists( 'wp_set_option_autoload' ) ) {
+			// Every page reads the feature switches.
+			wp_set_option_autoload( MMGWC_Features::OPTION_FLAGS, true );
+		}
 		// Encrypts credentials that were saved before the plugin encrypted them.
 		$settings = MMGWC_Settings::get_all();
 		if ( ! empty( $settings ) ) {
