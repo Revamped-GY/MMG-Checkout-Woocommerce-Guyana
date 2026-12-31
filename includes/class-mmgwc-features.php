@@ -250,6 +250,9 @@ final class MMGWC_Features {
 			$flags[ $slug ] = ! empty( $new_flags[ $slug ] );
 		}
 		update_option( self::OPTION_FLAGS, $flags, true );
+		// The next admin page saves the address rules again. My Invoices and My Subscriptions
+		// have addresses only while their feature is on.
+		delete_option( 'mmgwc_version' );
 	}
 
 	public static function user_can( string $feature ): bool {
