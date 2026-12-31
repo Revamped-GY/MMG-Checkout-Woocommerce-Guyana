@@ -205,7 +205,7 @@ public static function render_invoices(): void {
 			echo '<a class="button" href="' . esc_url( $view_url ) . '">' . esc_html__( 'View', 'mmg-checkout-woocommerce' ) . '</a> ';
 			if ( $is_expired ) {
 				echo '<span style="margin-left:6px;">' . esc_html__( 'Expired', 'mmg-checkout-woocommerce' ) . '</span>';
-			} elseif ( ! $is_paid && $order->get_status() === 'pending' ) {
+			} elseif ( $order->needs_payment() ) {
 				echo '<a class="button" style="margin-left:6px;" href="' . esc_url( $pay_url ) . '">' . esc_html__( 'Pay', 'mmg-checkout-woocommerce' ) . '</a>';
 			}
 			echo '</td>';
