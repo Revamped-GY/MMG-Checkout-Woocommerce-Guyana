@@ -32,7 +32,6 @@ final class MMGWC_Blocks_Integration extends AbstractPaymentMethodType {
 			MMGWC_VERSION,
 			true
 		);
-		wp_enqueue_style( 'mmgwc-gateway-frontend', MMGWC_PLUGIN_URL . 'assets/css/gateway.css', array(), MMGWC_VERSION );
 		wp_register_script(
 			$handle,
 			MMGWC_PLUGIN_URL . 'assets/js/blocks.js',
