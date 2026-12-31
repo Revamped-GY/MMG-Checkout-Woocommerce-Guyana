@@ -1080,6 +1080,7 @@ if ( $stop_cycles > 0 && $missed_cycles > $stop_cycles ) {
 
 		$product = $product_id > 0 ? wc_get_product( $product_id ) : null;
 		if ( ! $product ) {
+			MMGWC_Logger::warning( 'No renewal order: the product of the subscription is gone', array( 'subscription_id' => absint( $sub['id'] ?? 0 ), 'product_id' => $product_id ) );
 			return 0;
 		}
 
@@ -1089,6 +1090,11 @@ if ( $stop_cycles > 0 && $missed_cycles > $stop_cycles ) {
 			) );
 		} catch ( Exception $e ) {
 			MMGWC_Logger::error( 'Failed creating renewal order', array( 'error' => $e->getMessage() ) );
+			return 0;
+		}
+		// WooCommerce returns an order without an ID when the database refuses it.
+		if ( is_wp_error( $order ) || ! $order->get_id() ) {
+			MMGWC_Logger::error( 'Renewal order could not be saved', array( 'subscription_id' => absint( $sub['id'] ?? 0 ) ) );
 			return 0;
 		}
 
