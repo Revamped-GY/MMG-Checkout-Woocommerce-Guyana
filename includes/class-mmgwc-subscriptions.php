@@ -248,21 +248,31 @@ final class MMGWC_Subscriptions {
 
 		$txn_id = (string) $order->get_meta( MMGWC_META_TXN_ID );
 
+		$renewed = (string) $order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL ) === 'yes' ? self::get_subscription( absint( $order->get_meta( MMGWC_META_SUBSCRIPTION_ID ) ) ) : null;
 		foreach ( $order->get_items() as $item_id => $item ) {
 			if ( ! is_a( $item, 'WC_Order_Item_Product' ) ) {
 				continue;
 			}
 
-			$product = $item->get_product();
-			if ( ! $product ) {
+			$variation_id = absint( $item->get_variation_id() );
+			$product_id   = absint( $item->get_product_id() );
+			$renews       = is_array( $renewed ) && absint( $renewed['product_id'] ) === $product_id;
+			if ( ! $renews && ! $item->get_product() ) {
 				continue;
 			}
 
-			$variation_id = absint( $item->get_variation_id() );
-			$parent_id    = absint( $product->get_parent_id() );
-			$product_id   = $parent_id > 0 ? $parent_id : absint( $product->get_id() );
-
 			$config = self::product_subscription_config( $product_id );
+			if ( $renews && ! $config['enabled'] ) {
+				// The customer paid for this period, so it counts even when the product is off or gone.
+				$config = array(
+					'enabled'        => true,
+					'interval_type'  => (string) $renewed['interval_type'],
+					'interval_count' => absint( $renewed['interval_count'] ),
+					'reminders'      => self::parse_reminders( (string) $renewed['reminders'] ),
+					'grace_days'     => absint( $renewed['grace_days'] ),
+					'lock_price'     => absint( $renewed['lock_price'] ) === 1,
+				);
+			}
 			if ( ! $config['enabled'] ) {
 				continue;
 			}
