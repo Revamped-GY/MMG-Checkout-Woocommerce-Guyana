@@ -1138,6 +1138,18 @@ private function maybe_migrate_checkout_urls(): void {
 			self::maybe_clear_hosted_callback_marker();
 			$retry['retained'] = false;
 			$retry['reviewed'] = true;
+		} elseif ( $exhausted && MMGWC_Initiated_Payments::order_is_gone( (int) ( $data['order_id'] ?? 0 ) ) ) {
+			$response = is_array( $data['response'] ?? null ) ? $data['response'] : array();
+			if ( (string) ( $response['resultCode'] ?? '' ) === '0' && ( $response['_mmgwc_decrypted_mode'] ?? '' ) === 'live' ) {
+				$list = get_option( 'mmgwc_payments_without_order', array() );
+				$list = is_array( $list ) ? $list : array();
+				$list[] = array( 'order_id' => (int) $data['order_id'], 'transaction_id' => (string) ( $response['transactionId'] ?? '' ), 'at' => (int) $retry['queued_at'] );
+				update_option( 'mmgwc_payments_without_order', array_slice( $list, -20 ), false );
+				MMGWC_Logger::error( 'MMG reported a payment for an order that was deleted', end( $list ) );
+			}
+			MMGWC_Atomic_Option::delete_if_owned( $key, (string) $retry['owned_value'] );
+			wp_clear_scheduled_hook( self::HOSTED_CALLBACK_HOOK, array( $key ) );
+			$retry['retained'] = false;
 		}
 		return $retry;
 	}
