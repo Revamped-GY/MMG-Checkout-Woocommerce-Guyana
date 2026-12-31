@@ -90,7 +90,7 @@
 				window.setTimeout( () => {
 					window.location.assign( payload.data.redirect || window.location.href );
 				}, 900 );
-			} else if ( [ 'failed', 'expired', 'review', 'invalid' ].includes( payload.data.state ) ) {
+			} else if ( [ 'failed', 'review', 'invalid' ].includes( payload.data.state ) ) {
 				stop();
 				if ( payload.data.pay_url ) {
 					const link = document.createElement( 'a' );
