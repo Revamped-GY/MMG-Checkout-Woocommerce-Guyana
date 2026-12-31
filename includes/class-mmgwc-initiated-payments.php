@@ -646,6 +646,14 @@ final class MMGWC_Initiated_Payments {
 
 			self::schedule_check( $order_id, self::retry_delay( $attempts ), $from_scheduled_action );
 			return self::pending_state( $order );
+		} catch ( RuntimeException $exception ) {
+			// Tried again by the background checks, but not after the approval window.
+			if ( empty( $post_expiry_deadline ) || time() < $post_expiry_deadline ) {
+				throw $exception;
+			}
+			self::move_to_review( $order, 'The MMG payment could not be checked before the end of the approval window. ' . $exception->getMessage(), $payment_method_changed );
+			self::unschedule_order( $order_id );
+			return self::state( 'review', 'The store will review this payment. Do not pay again.' );
 		} finally {
 			MMGWC_Payment_Verifier::release_order_lock( $order_id );
 		}
