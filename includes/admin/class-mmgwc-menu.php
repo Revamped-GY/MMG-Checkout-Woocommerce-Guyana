@@ -164,9 +164,9 @@ final class MMGWC_Menu {
 		};
 
 		$tiles = array();
-		$paid = $count( array( 'payment_method' => 'mmg_checkout', 'status' => array( 'processing', 'completed' ), 'date_created' => $since ) );
+		$paid = $count( array( 'payment_method' => MMGWC_Payment_Context::METHODS, 'status' => wc_get_is_paid_statuses(), 'date_created' => $since ) );
 		$tiles[] = array( 'Paid with MMG', $paid, 'Orders in the last 30 days', self::can_open( 'analytics' ) ? 'mmgwc-analytics' : '' );
-		$waiting = $count( array( 'payment_method' => 'mmg_checkout', 'status' => array( 'pending', 'on-hold' ), 'date_created' => $since ) );
+		$waiting = $count( array( 'payment_method' => MMGWC_Payment_Context::METHODS, 'status' => array( 'pending', 'on-hold' ), 'date_created' => $since ) );
 		$tiles[] = array( 'Waiting for payment', $waiting, 'Pending or on hold', '' );
 		if ( self::can_open( 'payment_requests' ) ) {
 			$open = $count( array( 'status' => array( 'pending', 'failed' ), 'meta_key' => MMGWC_META_PAYMENT_REQUEST, 'meta_value' => 'yes' ) );

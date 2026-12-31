@@ -8,6 +8,15 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Creates the immutable amount and merchant snapshot shared by both MMG rails.
  */
 final class MMGWC_Payment_Context {
+	/** Every payment method of this plugin, for lists and totals. */
+	public const METHODS = array( 'mmg_checkout', 'mmg_initiated', 'mmg_transfer' );
+
+	/** The amount MMG charges for an order. Only a converted order stores it apart from the total. */
+	public static function gyd_amount( WC_Order $order ): string {
+		$amount = (string) $order->get_meta( MMGWC_META_MMG_AMOUNT_GYD );
+		return $amount === '' && strtoupper( (string) $order->get_currency() ) === 'GYD' ? (string) $order->get_total() : $amount;
+	}
+
 	/**
 	 * Reload an order after invalidating WooCommerce request and datastore caches.
 	 * Use this only after acquiring the plugin's per-order payment-state lock.

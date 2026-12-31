@@ -32,7 +32,7 @@ final class MMGWC_Analytics {
 			$actions[] = array( 'label' => 'Export orders', 'url' => admin_url( 'admin.php?page=mmgwc-exports' ), 'icon' => 'dashicons-download' );
 		}
 		MMGWC_Admin_UI::brandbar( 'Analytics', array(
-			'lead'    => 'Totals for WooCommerce orders paid with MMG Checkout.',
+			'lead'    => 'Totals for WooCommerce orders with any MMG payment method.',
 			'actions' => $actions,
 		) );
 
@@ -78,7 +78,7 @@ final class MMGWC_Analytics {
 			'truncated'    => false,
 		);
 
-		$success_statuses = array( 'processing', 'completed' );
+		$success_statuses = wc_get_is_paid_statuses();
 		$failed_statuses  = array( 'failed' );
 		$cancel_statuses  = array( 'cancelled' );
 		$pending_statuses = array( 'pending', 'on-hold' );
@@ -91,7 +91,7 @@ final class MMGWC_Analytics {
 				'limit'          => self::CHUNK_SIZE,
 				'offset'         => $offset,
 				'return'         => 'ids',
-				'payment_method' => 'mmg_checkout',
+				'payment_method' => MMGWC_Payment_Context::METHODS,
 				'date_created'   => '>' . $created_after_mysql,
 				'orderby'        => 'date',
 				'order'          => 'DESC',
@@ -111,14 +111,10 @@ final class MMGWC_Analytics {
 				$totals['count']++;
 				$totals['total_store'] += (float) $order->get_total();
 
-				$gyd = $order->get_meta( MMGWC_META_MMG_AMOUNT_GYD );
-				if ( $gyd !== '' ) {
-					$totals['total_gyd'] += (float) $gyd;
-				}
-
 				$st = $order->get_status();
 				if ( in_array( $st, $success_statuses, true ) ) {
 					$totals['success']++;
+					$totals['total_gyd'] += (float) MMGWC_Payment_Context::gyd_amount( $order );
 					foreach ( $order->get_items( 'line_item' ) as $item ) {
 						if ( ! is_a( $item, 'WC_Order_Item_Product' ) ) {
 							continue;
@@ -179,7 +175,7 @@ final class MMGWC_Analytics {
 			array( 'MMG orders', number_format_i18n( $count ), '' ),
 			array( 'Paid', number_format_i18n( $success ), $count > 0 ? number_format_i18n( $success_rate, 1 ) . '% of orders' : '' ),
 			array( 'Order total', wp_strip_all_tags( wc_price( $store_total ) ), 'Store currency, all statuses' ),
-			array( 'Charged through MMG', 'GYD ' . number_format_i18n( $gyd_total, 0 ), 'All statuses' ),
+			array( 'Charged through MMG', 'GYD ' . number_format_i18n( $gyd_total, 0 ), 'Paid orders, before partial refunds' ),
 		);
 		echo '<div class="mmgwc-stats">';
 		foreach ( $tiles as $tile ) {
