@@ -513,10 +513,6 @@ class WC_Gateway_MMGWC extends WC_Payment_Gateway {
 		}
 	}
 
-	private function is_debug_enabled(): bool {
-		return MMGWC_Settings::is_debug_enabled();
-	}
-
 	private function get_mode(): string {
 		$mode = (string) $this->get_option( 'mode', 'sandbox' );
 		return $mode === 'live' ? 'live' : 'sandbox';
@@ -1086,10 +1082,6 @@ private function maybe_migrate_checkout_urls(): void {
 		return $delays[ $index ];
 	}
 
-	private static function maybe_clear_hosted_callback_marker(): void {
-		// Kept for call-site clarity. The recovery marker remains until uninstall.
-	}
-
 	private static function retain_hosted_callback_for_retry( string $key, string $value, array $data, string $reason ): array {
 		// Waiting for an order another request is working on is not a failure. Only
 		// real failures count towards moving a callback to manual review; waits are
@@ -1133,7 +1125,6 @@ private function maybe_migrate_checkout_urls(): void {
 			|| ( time() - (int) $retry['queued_at'] ) >= self::HOSTED_CALLBACK_MAX_AGE;
 		if ( $exhausted && self::mark_hosted_callback_processing_review( (int) ( $data['order_id'] ?? 0 ), is_array( $data['response'] ?? null ) ? $data['response'] : array() ) ) {
 			MMGWC_Atomic_Option::delete_if_owned( $key, (string) $retry['owned_value'] );
-			self::maybe_clear_hosted_callback_marker();
 			$retry['retained'] = false;
 			$retry['reviewed'] = true;
 		} elseif ( $exhausted && MMGWC_Initiated_Payments::order_is_gone( (int) ( $data['order_id'] ?? 0 ) ) ) {
@@ -1270,7 +1261,6 @@ private function maybe_migrate_checkout_urls(): void {
 				if ( is_string( $value ) ) {
 					MMGWC_Atomic_Option::delete_if_owned( $key, $value );
 				}
-				self::maybe_clear_hosted_callback_marker();
 				return;
 			}
 
@@ -1300,7 +1290,6 @@ private function maybe_migrate_checkout_urls(): void {
 			}
 
 			MMGWC_Atomic_Option::delete_if_owned( $key, $value );
-			self::maybe_clear_hosted_callback_marker();
 		} catch ( Throwable $exception ) {
 			$order_id = (int) ( $data['order_id'] ?? 0 );
 			$renewed_processing_owner = MMGWC_Atomic_Option::renew_lock( $processing_key, $processing_owner );
@@ -1752,10 +1741,6 @@ private function maybe_migrate_checkout_urls(): void {
 		return $status;
 	}
 
-
-	public function process_refund( $order_id, $amount = null, $reason = '' ) {
-		return new WP_Error( 'mmgwc_refunds_not_supported', 'Refunds must be processed in MMG.' );
-	}
 
 	public static function admin_display_mmg_meta( $order ) {
 		if ( ! $order instanceof WC_Order ) {

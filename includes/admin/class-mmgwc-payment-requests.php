@@ -103,12 +103,7 @@ final class MMGWC_Payment_Requests {
 		) );
 
 		$notice = isset( $_GET['mmgwc_notice'] ) ? sanitize_key( wp_unslash( $_GET['mmgwc_notice'] ) ) : '';
-		if ( $notice === 'created' ) {
-			$order_id = isset( $_GET['order_id'] ) ? absint( $_GET['order_id'] ) : 0;
-			if ( $order_id ) {
-				echo '<div class="notice notice-success"><p>Payment request created for order #' . esc_html( (string) $order_id ) . '.</p></div>';
-			}
-		} elseif ( $notice === 'sent' ) {
+		if ( $notice === 'sent' ) {
 			echo '<div class="notice notice-success"><p>Payment request email sent.</p></div>';
 		} elseif ( $notice === 'send_failed' ) {
 			echo '<div class="notice notice-error"><p>The email was not sent. Check the site\'s email settings.</p></div>';

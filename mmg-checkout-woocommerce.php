@@ -253,7 +253,6 @@ add_action( 'plugins_loaded', function() {
 	require_once MMGWC_PLUGIN_DIR . 'includes/admin/class-mmgwc-qr-payments.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/admin/class-mmgwc-support-bundle.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/admin/class-mmgwc-payment-requests.php';
-	require_once MMGWC_PLUGIN_DIR . 'includes/class-mmgwc-subscriptions.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/class-mmgwc-myaccount.php';
 	require_once MMGWC_PLUGIN_DIR . 'includes/admin/class-mmgwc-subscriptions.php';
 

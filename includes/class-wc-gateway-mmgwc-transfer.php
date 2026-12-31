@@ -421,10 +421,6 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 		$holder->save();
 	}
 
-	public function process_refund( $order_id, $amount = null, $reason = '' ) {
-		return new WP_Error( 'mmgwc_refunds_not_supported', 'Refunds must be processed in MMG.' );
-	}
-
 	/**
 	 * A cancelled, failed or deleted order frees the transaction ID it recorded, even if staff changed its payment
 	 * method since, so the payment can be used for a new order. Only the order that holds the claim frees it.
