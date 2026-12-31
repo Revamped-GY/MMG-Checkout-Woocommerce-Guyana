@@ -254,6 +254,13 @@ final class MMGWC_Payment_Context {
 	}
 }
 
+final class MMGWC_Initiated_Payments {
+	public static function order_is_gone( int $order_id ): bool {
+		return ! isset( $GLOBALS['test_orders'][ $order_id ] ) && ! $GLOBALS['test_database_fault'];
+	}
+}
+
+$test_database_fault = false;
 $test_options = array();
 $test_orders = array();
 $test_stale = array();
@@ -478,6 +485,11 @@ transfer_check( count( $test_orders[130]->notes ) === $notes_before, 'A customer
 // A claim left by an order that no longer exists does not block the ID.
 MMGWC_Atomic_Option::$store[ MMGWC_Transaction_Claim::key( '444555777' ) ] = '139';
 transfer_check( pay( $gateway, 138, '444555777' ) === 'success' && claim_owner( '444555777' ) === '138', 'A claim left by a deleted order is taken over.' );
+// An order that cannot be read for a moment is not a deleted order.
+MMGWC_Atomic_Option::$store[ MMGWC_Transaction_Claim::key( '444555889' ) ] = '139';
+$test_database_fault = true;
+transfer_check( pay( $gateway, 990, '444555889' ) === 'failure' && claim_owner( '444555889' ) === '139', 'A database fault does not pass the ID of an order to another one.' );
+$test_database_fault = false;
 // The merchant number must come with the order, so the "number changed" check cannot be skipped.
 $test_notices = array();
 $test_orders[137] = new WC_Order( 137 );

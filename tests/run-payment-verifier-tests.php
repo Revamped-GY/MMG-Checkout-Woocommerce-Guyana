@@ -72,6 +72,14 @@ function wc_get_order( $id ) {
 	return $registered_orders[ (int) $id ] ?? false;
 }
 
+function wc_get_is_paid_statuses(): array { return array( 'processing', 'completed' ); }
+final class MMGWC_Payment_Context {
+	public static function fresh_order( int $order_id ) { return wc_get_order( $order_id ); }
+}
+final class MMGWC_Initiated_Payments {
+	public static function order_is_gone( int $order_id ): bool { return ! isset( $GLOBALS['registered_orders'][ $order_id ] ); }
+}
+
 $orders_by_meta = array();
 $test_options = array();
 
