@@ -87,7 +87,7 @@ Keys and passwords are encrypted in your WordPress database. You can also set th
 * Fixed: a payment is finished even when the request that reported it was cut off, and WooCommerce no longer cancels an order whose MMG payment is still being checked.
 * Fixed: the payment link in subscription reminders works. Before, WooCommerce did not accept it in plain text email.
 * Fixed: a paid renewal counts when its product was switched off or deleted, and cancelling a subscription closes its open renewal order.
-* Fixed: QR codes for links over 106 characters can be scanned.
+* Fixed: QR codes for links over 106 characters can be scanned, and each customer of a link that takes many payments gets their own order.
 * Analytics and exports count all three MMG payment methods and only paid orders, so totals can differ from earlier versions.
 * A subscription renewed early keeps the days already paid for.
 * "Stop after missed periods" now allows the number you set. It stopped one period early.
