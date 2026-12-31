@@ -4,7 +4,7 @@ Tags: mmg, guyana, payment gateway, mobile money, woocommerce
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.20.0
+Stable tag: 2.21.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -80,6 +80,17 @@ Yes. Turn on conversion under Settings → Currency. The order is charged in Guy
 Keys and passwords are encrypted in your WordPress database. You can also set them in wp-config.php. They are never written to the logs.
 
 == Changelog ==
+
+= 2.21.0 =
+
+* Fixed: staff can save, verify and resend MMG orders again from the order screen.
+* Fixed: a payment is finished even when the request that reported it was cut off, and WooCommerce no longer cancels an order whose MMG payment is still being checked.
+* Fixed: the payment link in subscription reminders works. Before, WooCommerce did not accept it in plain text email.
+* Fixed: a paid renewal counts when its product was switched off or deleted, and cancelling a subscription closes its open renewal order.
+* Fixed: QR codes for links over 106 characters can be scanned.
+* Analytics and exports count all three MMG payment methods and only paid orders, so totals can differ from earlier versions.
+* "Stop after missed periods" now allows the number you set. It stopped one period early.
+* Settings show when MMG refuses the API sign-in and when a payment arrived for a deleted order.
 
 = 2.20.0 =
 
@@ -170,6 +181,9 @@ Keys and passwords are encrypted in your WordPress database. You can also set th
 Older versions are listed in the [full changelog](https://github.com/Revamped-GY/MMG-Checkout-Woocommerce-Guyana/blob/main/CHANGELOG.md).
 
 == Upgrade Notice ==
+
+= 2.21.0 =
+Fixes the order screen, subscription payment links and payments whose confirmation was cut off. Totals in Analytics now count all MMG methods. Your settings are kept.
 
 = 2.20.0 =
 Adds an optional MMG transfer payment method, off until you turn it on and enter your MMG merchant number. One live MMG payment now pays one order across all MMG payment methods. Your settings are kept.

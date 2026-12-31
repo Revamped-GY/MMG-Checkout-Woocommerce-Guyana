@@ -2,6 +2,60 @@
 
 All notable changes to MMG Checkout for WooCommerce are recorded here. The format follows Keep a Changelog and the project follows Semantic Versioning.
 
+## [2.21.0] - 2026-12-31
+
+### Changed
+
+- Analytics, the overview and exports count MMG Checkout, app approval and MMG transfer, and only paid orders. Totals can differ from earlier versions. Exports have a new last column, "Method".
+- "Stop after missed periods" for subscriptions allows the number of periods you set. It counted the period in progress and stopped one early. A store that set a higher number to allow for this can lower it.
+- An unpaid MMG Checkout order goes on hold when its payment needs review, so nobody pays it twice.
+- The styles for the checkout load only where a checkout is shown, and each page makes fewer database reads.
+- "Turn a product into a subscription" lists whole products. Settings saved on a single variation had no effect.
+- The QR payments page describes the shortcode correctly: it shows store managers a form that makes links, and customers see nothing.
+
+### Added
+
+- Settings show when MMG has refused the API sign-in, and for 30 days when MMG took a payment for an order that was deleted.
+- The support bundle covers app approval and MMG transfer. Phone numbers are left out.
+- A failing update check is logged once a day.
+
+### Fixed
+
+Orders and payments
+
+- The order screen saves again, and the Verify and Resend buttons work, on orders paid with MMG.
+- An MMG payment is finished when the request that reported it was cut off. WooCommerce does not cancel an unpaid order while its MMG payment is still being checked.
+- An app approval that was cut off while it was sent goes to review. It stayed open before.
+- The paid status set in Settings, and the MMG transaction ID in emails, also apply to payments confirmed in the background.
+- A payment for a deleted order is no longer checked for ever.
+- An MMG transfer order that WooCommerce could not save is refused at checkout, and a closed order no longer keeps its transaction ID.
+- The checkout nonce is restored after WooCommerce refreshes the checkout, for themes that leave it out.
+- After a declined app approval, the order page says that no payment was taken and the order can be paid again.
+- My Invoices shows the Pay button after a failed payment.
+- An empty payment request is refused, products that are not published are named as left out, and a double click no longer makes two requests.
+
+Subscriptions
+
+- The payment link in reminders works in plain text email, and the amount and due date are right.
+- A paid renewal counts when its product was switched off or deleted.
+- Cancelling a subscription closes its open renewal order. A cancelled subscription sends no reminders, takes no payment and can be resumed.
+- New products show the store's own subscription defaults, and a grace period of 0 days can be set.
+- The subscriber export holds every subscriber. It stopped at 2,000.
+- A subscription that could not be saved is noted on the order, and a lost reminder schedule is restored.
+
+QR payments
+
+- QR codes for links over 106 characters can be scanned.
+- On a link that takes many payments, an order that staff still check no longer blocks the next customer.
+- Every open link stays in the list, and a deleted link stays deleted.
+- A link for a product that is no longer sold tells the customer to contact the store.
+
+Admin
+
+- The Logs page shows the latest lines across daily files, and a stopped export says so in the file.
+- The Importer does not offer to change the mode when wp-config.php sets it.
+- Turning My Invoices or subscriptions back on restores their account pages.
+
 ## [2.20.0] - 2026-12-15
 
 ### Added
