@@ -200,9 +200,7 @@ final class MMGWC_API {
 			$correlation_id = wp_generate_uuid4();
 		}
 		for ( $attempt = 0; $attempt < 2; $attempt++ ) {
-			$token = isset( $config['wss_token'] ) && is_string( $config['wss_token'] ) && $config['wss_token'] !== '' && $attempt === 0
-				? $config['wss_token']
-				: self::get_resource_token( $config, $attempt > 0 );
+			$token = self::get_resource_token( $config, $attempt > 0 );
 			if ( ( ! is_string( $token ) || $token === '' ) && $token_required ) {
 				$error_code = self::last_token_error_code();
 				if ( $error_code === '' ) {

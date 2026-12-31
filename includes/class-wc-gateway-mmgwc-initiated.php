@@ -132,8 +132,4 @@ final class WC_Gateway_MMGWC_Initiated extends WC_Payment_Gateway {
 			'redirect' => $this->get_return_url( $order ),
 		);
 	}
-
-	public function process_refund( $order_id, $amount = null, $reason = '' ) {
-		return new WP_Error( 'mmgwc_refunds_not_supported', 'Refunds must be processed in MMG.' );
-	}
 }

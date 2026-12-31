@@ -42,21 +42,6 @@ final class MMGWC_Diagnostics {
 		exit;
 	}
 
-	public static function register_menu(): void {
-		if ( ! function_exists( 'add_submenu_page' ) ) {
-			return;
-		}
-		// Under WooCommerce menu.
-		add_submenu_page(
-			'woocommerce',
-			'MMG Diagnostics',
-			'MMG Diagnostics',
-			self::CAP,
-			'mmgwc-diagnostics',
-			array( __CLASS__, 'render_page' )
-		);
-	}
-
 	public static function render_page(): void {
 		if ( ! current_user_can( self::CAP ) ) {
 			wp_die( 'Not allowed.' );

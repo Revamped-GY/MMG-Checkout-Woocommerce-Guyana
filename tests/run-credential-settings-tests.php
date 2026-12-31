@@ -143,7 +143,6 @@ credential_check( MMGWC_Settings::protected_value_state( 'live_private_key' ) ==
 credential_check( MMGWC_Settings::protected_value_state( 'live_secret_key' ) === 'unreadable', 'Settings identify encrypted credentials that require re-entry.' );
 credential_check( MMGWC_Settings::protected_value_state( 'live_api_key' ) === 'legacy_plaintext', 'Settings identify legacy plaintext that can be migrated safely.' );
 credential_check( MMGWC_Settings::get( 'live_secret_key', 'fallback' ) === '', 'An unreadable setting does not fall back to encrypted database text.' );
-credential_check( MMGWC_Settings::unreadable_protected_keys() === array( 'live_secret_key' ), 'Unreadable credential reporting returns only affected setting names.' );
 
 MMGWC_Settings::update_partial(
 	array(

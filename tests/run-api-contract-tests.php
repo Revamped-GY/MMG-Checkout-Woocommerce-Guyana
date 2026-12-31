@@ -81,11 +81,16 @@ function initiated_api_config(): array {
 		'wss_msecret' => 'test-merchant-secret',
 		'password' => 'test-password',
 		'credit_account_id' => '6991234',
-		'wss_token' => 'stale-token',
 	);
 }
 
+/** Without $config, a token from an earlier sign-in is in the cache. */
 function invoke_initiated_api( array $config = array() ) {
+	if ( empty( $config ) ) {
+		array_unshift( $GLOBALS['mmgwc_api_responses'], api_response( 200, array( 'access_token' => 'stale-token', 'expires_in' => 120 ) ) );
+		MMGWC_API::get_resource_token( initiated_api_config() );
+		$GLOBALS['mmgwc_api_requests'] = array();
+	}
 	return MMGWC_API::initiate_payment(
 		empty( $config ) ? initiated_api_config() : $config,
 		'6983238',
@@ -141,7 +146,6 @@ api_check(
 );
 
 $login_config = initiated_api_config();
-unset( $login_config['wss_token'] );
 api_reset_remote(
 	array(
 		api_response( 200, array( 'statusCode' => '315', 'message' => 'USER_ACCOUNT_LOCKED' ) ),
@@ -183,7 +187,7 @@ api_reset_remote(
 $refreshed = invoke_initiated_api();
 api_check( is_array( $refreshed ) && $refreshed['status'] === 'pending', 'A stale token is refreshed after 401 and the initiated request is retried once.' );
 api_check( count( $GLOBALS['mmgwc_api_requests'] ) === 3, 'The stale-token flow performs one rejected payment request, one login and one final payment request.' );
-api_check( $GLOBALS['mmgwc_api_requests'][0]['args']['headers']['x-wss-token'] === 'stale-token', 'The first request uses the supplied stale token.' );
+api_check( $GLOBALS['mmgwc_api_requests'][0]['args']['headers']['x-wss-token'] === 'stale-token', 'The first request uses the cached token.' );
 api_check( $GLOBALS['mmgwc_api_requests'][2]['args']['headers']['x-wss-token'] === 'fresh-token', 'The second request uses the refreshed token.' );
 
 api_reset_remote(

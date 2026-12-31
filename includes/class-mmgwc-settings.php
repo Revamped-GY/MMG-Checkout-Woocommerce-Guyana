@@ -216,22 +216,6 @@ final class MMGWC_Settings {
 	}
 
 	/**
-	 * Return protected setting names that are encrypted but unreadable on this site.
-	 */
-	public static function unreadable_protected_keys(): array {
-		$unreadable = array();
-		if ( ! class_exists( 'MMGWC_Secure_Store' ) ) {
-			return $unreadable;
-		}
-		foreach ( MMGWC_Secure_Store::protected_keys() as $key ) {
-			if ( self::protected_value_state( $key ) === 'unreadable' ) {
-				$unreadable[] = $key;
-			}
-		}
-		return $unreadable;
-	}
-
-	/**
 	 * Convert the former global API fields into read-only Sandbox fallbacks.
 	 * New values are saved under mode-specific keys on the next settings save.
 	 */

@@ -216,11 +216,6 @@ final class MMGWC_Features {
 		return isset( $registry[ $feature ]['cap'] ) ? (string) $registry[ $feature ]['cap'] : self::CAP_MENU;
 	}
 
-	public static function is_locked( string $feature ): bool {
-		$registry = self::registry();
-		return ! empty( $registry[ $feature ]['locked'] );
-	}
-
 	public static function is_enabled( string $feature ): bool {
 		$registry = self::registry();
 		if ( isset( $registry[ $feature ] ) && ! empty( $registry[ $feature ]['locked'] ) ) {
