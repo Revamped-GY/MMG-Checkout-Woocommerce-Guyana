@@ -152,6 +152,12 @@ final class MMGWC_QR_Payments {
 			$ttl = $expires_at ? max( 60, ( $expires_at - $now ) ) : DAY_IN_SECONDS * 7;
 			$order = self::maybe_create_checkout_order_for_token( $token, $tpl, $ttl );
 			if ( ! $order ) {
+				$problem = self::validate_template( $tpl );
+				if ( is_wp_error( $problem ) ) {
+					MMGWC_Logger::warning( 'QR link opened for something that cannot be sold: ' . $problem->get_error_message(), array( 'product_id' => absint( $tpl['product_id'] ?? 0 ) ) );
+					self::render_public_message( 'This product is not available at the moment. Please contact the store.' );
+					return;
+				}
 				self::render_public_message( 'This payment link is being opened. Please try again.' );
 				return;
 			}
@@ -505,7 +511,8 @@ final class MMGWC_QR_Payments {
 		$order = false;
 		try {
 			$order = wc_create_order( $args );
-			if ( ! $order ) {
+			if ( ! $order || is_wp_error( $order ) || ! $order->get_id() ) {
+				MMGWC_Logger::error( 'QR order could not be saved' );
 				return false;
 			}
 

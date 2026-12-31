@@ -330,8 +330,9 @@ final class MMGWC_Payment_Requests {
 		}
 
 		$order = wc_create_order( array( 'customer_id' => $customer_id ) );
-		if ( ! $order ) {
-			wp_die( 'Failed to create order.' );
+		if ( ! $order || is_wp_error( $order ) || ! $order->get_id() ) {
+			MMGWC_Logger::error( 'Payment request order could not be saved' );
+			wp_die( 'WooCommerce could not save the order. Nothing was created. Please try again.' );
 		}
 
 		// Payment method: force MMG Checkout.
