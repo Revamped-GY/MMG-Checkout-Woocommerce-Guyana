@@ -169,7 +169,7 @@ final class MMGWC_Subscriptions {
 		$interval_type  = get_post_meta( $product_id, MMGWC_META_SUBSCRIPTION_INTERVAL_TYPE, true );
 		$interval_count = absint( get_post_meta( $product_id, MMGWC_META_SUBSCRIPTION_INTERVAL_COUNT, true ) );
 		$reminders      = get_post_meta( $product_id, MMGWC_META_SUBSCRIPTION_REMINDERS, true );
-		$grace_days     = absint( get_post_meta( $product_id, MMGWC_META_SUBSCRIPTION_GRACE_DAYS, true ) );
+		$grace_days     = get_post_meta( $product_id, MMGWC_META_SUBSCRIPTION_GRACE_DAYS, true );
 		$lock_price     = get_post_meta( $product_id, MMGWC_META_SUBSCRIPTION_LOCK_PRICE, true );
 
 		if ( $interval_type === '' ) {
@@ -181,9 +181,11 @@ final class MMGWC_Subscriptions {
 		if ( $reminders === '' ) {
 			$reminders = (string) $settings['default_reminders'];
 		}
-		if ( $grace_days <= 0 ) {
-			$grace_days = absint( $settings['default_grace_days'] );
+		// 'none' is a chosen 0. An old '0' was stored without a choice and means the default.
+		if ( $grace_days !== 'none' && absint( $grace_days ) <= 0 ) {
+			$grace_days = $settings['default_grace_days'];
 		}
+		$grace_days = absint( $grace_days );
 		if ( $lock_price === '' ) {
 			$lock_price = (string) $settings['default_lock_price'];
 		}
