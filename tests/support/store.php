@@ -59,11 +59,13 @@ class DB {
 	function get_col( $s ) { $p = rtrim( $s[1][0], '%' ); return array_slice( array_values( array_filter( array_keys( $this->rows ), fn( $k ) => strpos( $k, $p ) === 0 ) ), $s[1][2] ?? 0, $s[1][1] ); }
 }
 $wpdb = new DB();
-$T = (object) array( 'now' => 0, 'orders' => array(), 'cron' => array(), 'http' => null, 'styles' => array(), 'scripts' => array(), 'notices' => array(), 'log' => array(), 'transients' => array(), 'emails' => array(), 'is_admin' => false, 'fail_save' => false, 'cart' => null, 'products' => array(), 'post_meta' => array(), 'mail' => array() );
+$T = (object) array( 'stale' => array(), 'now' => 0, 'orders' => array(), 'cron' => array(), 'http' => null, 'styles' => array(), 'scripts' => array(), 'notices' => array(), 'log' => array(), 'transients' => array(), 'emails' => array(), 'is_admin' => false, 'fail_save' => false, 'cart' => null, 'products' => array(), 'post_meta' => array(), 'mail' => array() );
 function get_option( $k, $d = false ) { global $wpdb; if ( empty( $wpdb->auto[ $k ] ) ) { $wpdb->reads[ $k ] = ( $wpdb->reads[ $k ] ?? 0 ) + 1; } return array_key_exists( $k, $wpdb->rows ) ? $wpdb->rows[ $k ] : $d; }
 function update_option( $k, $v, $a = null ) { global $wpdb; $old = $wpdb->rows[ $k ] ?? null; $v = apply_filters( 'pre_update_option_' . $k, $v, $old, $k ); if ( $old === $v ) { return false; } $wpdb->rows[ $k ] = $v; return true; }
 function delete_option( $k ) { global $wpdb; unset( $wpdb->rows[ $k ] ); return true; }
-function get_transient( $k ) { global $T; return $T->transients[ $k ] ?? false; }
+// $T->stale holds what this request read before another request saved the transient.
+function get_transient( $k ) { global $T; return $T->stale[ $k ] ?? $T->transients[ $k ] ?? false; }
+function wp_cache_delete( $k ) { global $T; unset( $T->stale[ str_replace( '_transient_', '', $k ) ] ); return true; } function wp_using_ext_object_cache() { return false; }
 function set_transient( $k, $v, $t = 0 ) { global $T; $T->transients[ $k ] = $v; return true; }
 function delete_transient( $k ) { global $T; unset( $T->transients[ $k ] ); return true; }
 function wp_next_scheduled( $h, $a = array() ) { global $T; foreach ( $T->cron as $c ) { if ( $c[1] === $h && $c[2] === $a ) { return $c[0]; } } return false; }

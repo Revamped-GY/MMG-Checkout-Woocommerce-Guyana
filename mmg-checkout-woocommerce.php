@@ -66,6 +66,7 @@ define( 'MMGWC_META_INITIATED_ATTEMPTS', '_mmg_initiated_attempts' );
 define( 'MMGWC_META_INITIATED_CUSTOMER_HINT', '_mmg_initiated_customer_hint' );
 define( 'MMGWC_META_INITIATED_CORRELATION', '_mmg_initiated_correlation_id' );
 define( 'MMGWC_META_REVIEW_TXN_ID', '_mmg_review_transaction_id' );
+define( 'MMGWC_META_QR_USED_AT', '_mmgwc_qr_used_at' );
 
 // Currency conversion metadata.
 define( 'MMGWC_META_ORIGINAL_CURRENCY', '_mmg_original_currency' );
@@ -90,6 +91,7 @@ define( 'MMGWC_META_SUBSCRIPTION_LOCK_PRICE', '_mmgwc_subscription_lock_price' )
 
 define( 'MMGWC_META_SUBSCRIPTION_RENEWAL', '_mmg_subscription_renewal' );
 define( 'MMGWC_META_SUBSCRIPTION_ID', '_mmg_subscription_id' );
+define( 'MMGWC_META_SUBSCRIPTION_PREVIOUS_DUE', '_mmg_subscription_previous_due' );
 define( 'MMGWC_META_SUBSCRIPTION_RENEWAL_EXPIRES_AT', '_mmg_subscription_renewal_expires_at' );
 
 
