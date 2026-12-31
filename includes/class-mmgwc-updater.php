@@ -48,7 +48,7 @@ class MMGWC_Updater {
     private static $slug = 'mmg-checkout-woocommerce';
 
     /** @var string */
-    private static $cache_key = 'mmgwc_update_info_v4';
+    private static $cache_key = 'mmgwc_update_info_v5';
 
     /** @var string */
     private static $failed_key = 'mmgwc_update_failed';
@@ -144,7 +144,7 @@ class MMGWC_Updater {
     private static function get_remote_info( $force = false ) {
         if ( ! $force ) {
             $cached = get_site_transient( self::$cache_key );
-            if ( is_object( $cached ) ) {
+            if ( is_object( $cached ) && ( ( $cached->package_sha256 ?? '' ) !== '' || version_compare( (string) $cached->version, MMGWC_VERSION, '<=' ) ) ) {
                 return $cached;
             }
         }
@@ -285,10 +285,14 @@ class MMGWC_Updater {
 
         // GitHub releases are built by this repository and must carry the
         // checksum and signature assets. Do not advertise an unverifiable package.
-        $package_sha256    = preg_match( '/\b([a-fA-F0-9]{64})\b/', self::fetch_sidecar( $sha256_url ), $m ) ? strtolower( $m[1] ) : '';
-        $package_signature = $package_sha256 === '' ? '' : trim( self::fetch_sidecar( $signature_url ) );
-        if ( ! self::is_signed( $version, $package_sha256, $package_signature ) ) {
-            return false;
+        // The installed release is not installed again, so it needs neither.
+        $package_sha256 = $package_signature = '';
+        if ( version_compare( $version, MMGWC_VERSION, '>' ) ) {
+            $package_sha256    = preg_match( '/\b([a-fA-F0-9]{64})\b/', self::fetch_sidecar( $sha256_url ), $m ) ? strtolower( $m[1] ) : '';
+            $package_signature = $package_sha256 === '' ? '' : trim( self::fetch_sidecar( $signature_url ) );
+            if ( ! self::is_signed( $version, $package_sha256, $package_signature ) ) {
+                return false;
+            }
         }
 
         $last_updated = '';
@@ -761,6 +765,9 @@ class MMGWC_Updater {
             return;
         }
         if ( empty( $hook_extra['type'] ) || 'plugin' !== $hook_extra['type'] ) {
+            return;
+        }
+        if ( ! self::is_this_plugin_update( $hook_extra ) ) {
             return;
         }
         delete_site_transient( self::$cache_key );
