@@ -368,6 +368,11 @@ final class MMGWC_QR_Payments {
 		if ( ! $order || in_array( (string) $order->get_status(), array( 'cancelled', 'trash' ), true ) ) {
 			return false;
 		}
+		$one_time = (string) ( $tpl['one_time'] ?? 'yes' ) === 'yes';
+		// On a link that takes many payments, one that staff still check must not block the next customer.
+		if ( ! $one_time && ! in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true ) ) {
+			return false;
+		}
 		$settled = $order->is_paid() || $order->get_status() === 'refunded';
 		// Anyone with the link can pay, so an unpaid order opened by one signed-in
 		// customer must not stay locked to that account.
@@ -375,7 +380,7 @@ final class MMGWC_QR_Payments {
 			$order->set_customer_id( 0 );
 			$order->save();
 		}
-		return $settled && (string) ( $tpl['one_time'] ?? 'yes' ) !== 'yes' ? false : $order;
+		return $order;
 	}
 
 	private static function validate_template( array $tpl ) {

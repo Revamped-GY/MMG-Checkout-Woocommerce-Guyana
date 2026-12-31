@@ -163,7 +163,7 @@ final class MMGWC_QR_Payments_Admin {
 		echo '</div>';
 		echo '<div class="mmgwc-grid">';
 		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-qr-expires-days">Link works for</label><input type="number" id="mmgwc-qr-expires-days" name="expires_days" value="7" min="1" max="30" /><p class="mmgwc-hint">Days, from 1 to 30.</p></div>';
-		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-qr-one-time">Each scan</label><select id="mmgwc-qr-one-time" name="one_time"><option value="yes">Reuses one order until it is paid (recommended)</option><option value="no">Creates a new order</option></select></div>';
+		echo '<div class="mmgwc-field"><label class="mmgwc-label" for="mmgwc-qr-one-time">The link</label><select id="mmgwc-qr-one-time" name="one_time"><option value="yes">Takes one payment (recommended)</option><option value="no">Makes a new order after each payment</option></select></div>';
 		echo '</div>';
 		echo '<div class="mmgwc-form-actions"><button class="button button-primary" type="submit">Create QR link</button></div>';
 		echo '</form></section>';

@@ -46,7 +46,7 @@ class QR_Test_Order {
 	public function get_meta( string $key ) { return $this->meta[ $key ] ?? ''; }
 	public function set_payment_method( string $value ): void {}
 	public function set_payment_method_title( string $value ): void {}
-	public function get_status(): string { return $this->status; }
+	public function get_status(): string { return $this->paid ? 'processing' : $this->status; }
 	public function set_status( string $status ): void { $this->status = $status; }
 	public function save(): void {}
 	public function get_customer_id(): int { return $this->customer_id; }
@@ -111,7 +111,11 @@ $third = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $reusable_tok
 qr_order_check( $third instanceof QR_Test_Order && $third !== $first, 'A reusable QR creates its next order only after the previous order is paid.' );
 qr_order_check( count( $GLOBALS['qr_test_orders'] ) === 2, 'Exactly one replacement order is created after payment.' );
 
-$third->paid = true;
+$third->set_status( 'on-hold' );
+$next = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $reusable_token, $reusable, 600 );
+qr_order_check( $next instanceof QR_Test_Order && $next !== $third, 'A payment that staff still check does not block the next customer of a reusable QR.' );
+
+$next->paid = true;
 $lock = new ReflectionClassConstant( 'MMGWC_QR_Payments', 'ORDER_LOCK_PREFIX' );
 $lock_key = $lock->getValue() . hash( 'sha256', $reusable_token );
 $owner = MMGWC_Atomic_Option::acquire_lock( $lock_key, 30 );
@@ -132,7 +136,7 @@ $one_time_order = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $one
 $one_time_order->paid = true;
 $one_time_again = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $one_time_token, $one_time, 600 );
 qr_order_check( $one_time_again === $one_time_order, 'A paid one-time QR cannot create a second order.' );
-qr_order_check( count( $GLOBALS['qr_test_orders'] ) === 3, 'The one-time QR remains bound to exactly one order.' );
+qr_order_check( count( $GLOBALS['qr_test_orders'] ) === 4, 'The one-time QR remains bound to exactly one order.' );
 
 $one_time_order->paid = false;
 $one_time_order->set_status( 'cancelled' );
@@ -147,6 +151,9 @@ $after_cancel->set_status( 'failed' );
 $after_cancel->customer_id = 7;
 $next_visitor = MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $one_time_token, $one_time, 600 );
 qr_order_check( $next_visitor === $after_cancel && $after_cancel->customer_id === 0, 'An unpaid order opened by one customer can be paid by the next person with the link.' );
+
+$deleted_token = str_repeat( 'c', 64 );
+qr_order_check( MMGWC_QR_Payments::maybe_create_checkout_order_for_token( $deleted_token, $one_time, 600 ) === false && ! isset( $GLOBALS['qr_test_transients'][ 'mmgwc_qr_tpl_' . $deleted_token ] ), 'A link that staff delete while a customer opens it stays deleted.' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "{$failures} of {$tests} QR order-idempotency tests failed.\n" );
