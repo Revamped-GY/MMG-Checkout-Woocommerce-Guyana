@@ -335,6 +335,7 @@ final class MMGWC_Exports {
 				'product_id' => $product_id,
 				'customer_id' => $customer_id,
 			) );
+			self::csv_row( $out, array( 'This file is incomplete because the export stopped early. Run it again.' ) );
 		}
 
 		fclose( $out );
@@ -496,6 +497,7 @@ final class MMGWC_Exports {
 				'product_id' => $product_id,
 				'customer_id' => $customer_id,
 			) );
+			$incomplete = true;
 		}
 
 		ksort( $agg );
@@ -514,6 +516,9 @@ final class MMGWC_Exports {
 				number_format( (float) $row['total_gyd'], 2, '.', '' ),
 				$rate . '%',
 			) );
+		}
+		if ( ! empty( $incomplete ) ) {
+			self::csv_row( $out, array( 'This file is incomplete because the export stopped early. Run it again.' ) );
 		}
 
 		fclose( $out );
