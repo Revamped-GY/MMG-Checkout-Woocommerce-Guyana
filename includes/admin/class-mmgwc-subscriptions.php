@@ -435,7 +435,7 @@ final class MMGWC_Subscriptions_Admin {
 		$interval_type = in_array( $interval_type, array( 'week', 'month', 'year' ), true ) ? $interval_type : 'month';
 		$interval_count = isset( $_POST['interval_count'] ) ? max( 1, absint( $_POST['interval_count'] ) ) : 1;
 		$reminders = isset( $_POST['reminders'] ) ? sanitize_text_field( wp_unslash( $_POST['reminders'] ) ) : '7,1,0,-3';
-		$grace_days = isset( $_POST['grace_days'] ) ? max( 0, absint( $_POST['grace_days'] ) ) : 3;
+		$grace_days = isset( $_POST['grace_days'] ) ? self::posted_grace_days( sanitize_text_field( wp_unslash( $_POST['grace_days'] ) ) ) : '3';
 		$lock_price = isset( $_POST['lock_price'] ) ? 'yes' : 'no';
 
 		update_post_meta( $product_id, MMGWC_META_SUBSCRIPTION_ENABLED, 'yes' );
@@ -461,6 +461,7 @@ final class MMGWC_Subscriptions_Admin {
 	}
 
 	public static function render_product_panel(): void {
+		$value = self::product_panel_values( absint( get_the_ID() ) );
 		echo '<div id="mmgwc_subscription_data" class="panel woocommerce_options_panel hidden">';
 		echo '<div class="options_group">';
 		woocommerce_wp_checkbox( array(
@@ -471,6 +472,7 @@ final class MMGWC_Subscriptions_Admin {
 
 		woocommerce_wp_select( array(
 			'id'      => MMGWC_META_SUBSCRIPTION_INTERVAL_TYPE,
+			'value'   => $value[ MMGWC_META_SUBSCRIPTION_INTERVAL_TYPE ],
 			'label'   => 'Interval type',
 			'options' => array(
 				'week'  => 'Weekly',
@@ -481,6 +483,7 @@ final class MMGWC_Subscriptions_Admin {
 
 		woocommerce_wp_text_input( array(
 			'id'                => MMGWC_META_SUBSCRIPTION_INTERVAL_COUNT,
+			'value'             => $value[ MMGWC_META_SUBSCRIPTION_INTERVAL_COUNT ],
 			'label'             => 'Interval count',
 			'type'              => 'number',
 			'custom_attributes' => array( 'min' => 1, 'step' => 1 ),
@@ -489,6 +492,7 @@ final class MMGWC_Subscriptions_Admin {
 
 		woocommerce_wp_text_input( array(
 			'id'          => MMGWC_META_SUBSCRIPTION_REMINDERS,
+			'value'       => $value[ MMGWC_META_SUBSCRIPTION_REMINDERS ],
 			'label'       => 'Reminder schedule (days)',
 			'type'        => 'text',
 			'description' => 'Comma-separated days. Example: 7,1,0,-3',
@@ -496,6 +500,7 @@ final class MMGWC_Subscriptions_Admin {
 
 		woocommerce_wp_text_input( array(
 			'id'                => MMGWC_META_SUBSCRIPTION_GRACE_DAYS,
+			'value'             => $value[ MMGWC_META_SUBSCRIPTION_GRACE_DAYS ],
 			'label'             => 'Grace period (days)',
 			'type'              => 'number',
 			'custom_attributes' => array( 'min' => 0, 'step' => 1 ),
@@ -511,6 +516,38 @@ final class MMGWC_Subscriptions_Admin {
 		echo '</div></div>';
 	}
 
+	/**
+	 * Every product save before 2.21 stored weekly and 0 days for products that were
+	 * never subscriptions. Those are not a choice, so the store defaults show instead.
+	 */
+	private static function product_panel_values( int $product_id ): array {
+		$settings = MMGWC_Subscriptions::get_settings();
+		$defaults = array(
+			MMGWC_META_SUBSCRIPTION_INTERVAL_TYPE  => (string) $settings['default_interval_type'],
+			MMGWC_META_SUBSCRIPTION_INTERVAL_COUNT => (string) $settings['default_interval_count'],
+			MMGWC_META_SUBSCRIPTION_REMINDERS      => (string) $settings['default_reminders'],
+			MMGWC_META_SUBSCRIPTION_GRACE_DAYS     => (string) $settings['default_grace_days'],
+		);
+		$saved = array();
+		foreach ( $defaults as $key => $default ) {
+			$saved[ $key ] = (string) get_post_meta( $product_id, $key, true );
+		}
+		$grace = $saved[ MMGWC_META_SUBSCRIPTION_GRACE_DAYS ];
+		$saved[ MMGWC_META_SUBSCRIPTION_GRACE_DAYS ] = array( '0' => '', 'none' => '0' )[ $grace ] ?? $grace;
+		$untouched = get_post_meta( $product_id, MMGWC_META_SUBSCRIPTION_ENABLED, true ) !== 'yes' && in_array( implode( '|', $saved ), array( '|||', 'week|1||' ), true );
+		foreach ( $saved as $key => $value ) {
+			$saved[ $key ] = $untouched || $value === '' ? $defaults[ $key ] : $value;
+		}
+		return $saved;
+	}
+
+	/**
+	 * A blank field means the store default, and a typed 0 means no grace period.
+	 */
+	private static function posted_grace_days( string $value ): string {
+		return $value === '' ? '' : ( (string) absint( $value ) ?: 'none' );
+	}
+
 	public static function save_product_panel( WC_Product $product ): void {
 		$enabled = isset( $_POST[ MMGWC_META_SUBSCRIPTION_ENABLED ] ) ? 'yes' : 'no';
 		$product->update_meta_data( MMGWC_META_SUBSCRIPTION_ENABLED, $enabled );
@@ -524,7 +561,7 @@ final class MMGWC_Subscriptions_Admin {
 		$reminders = isset( $_POST[ MMGWC_META_SUBSCRIPTION_REMINDERS ] ) ? sanitize_text_field( wp_unslash( $_POST[ MMGWC_META_SUBSCRIPTION_REMINDERS ] ) ) : '';
 		$product->update_meta_data( MMGWC_META_SUBSCRIPTION_REMINDERS, $reminders );
 
-		$grace = isset( $_POST[ MMGWC_META_SUBSCRIPTION_GRACE_DAYS ] ) ? max( 0, absint( $_POST[ MMGWC_META_SUBSCRIPTION_GRACE_DAYS ] ) ) : 0;
+		$grace = isset( $_POST[ MMGWC_META_SUBSCRIPTION_GRACE_DAYS ] ) ? self::posted_grace_days( sanitize_text_field( wp_unslash( $_POST[ MMGWC_META_SUBSCRIPTION_GRACE_DAYS ] ) ) ) : '';
 		$product->update_meta_data( MMGWC_META_SUBSCRIPTION_GRACE_DAYS, $grace );
 
 		$lock = isset( $_POST[ MMGWC_META_SUBSCRIPTION_LOCK_PRICE ] ) ? 'yes' : 'no';
