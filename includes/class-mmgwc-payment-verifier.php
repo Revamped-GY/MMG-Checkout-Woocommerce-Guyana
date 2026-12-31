@@ -546,25 +546,22 @@ final class MMGWC_Payment_Verifier {
 		foreach ( array( MMGWC_META_PROCESSED_TXN_ID, MMGWC_META_TXN_ID, MMGWC_META_REVIEW_TXN_ID ) as $meta_key ) {
 			$order_ids = wc_get_orders(
 				array(
-					'limit' => 10,
+					'limit' => 50,
 					'return' => 'ids',
 					'meta_key' => $meta_key,
 					'meta_value' => $transaction_id,
-					'meta_query' => array(
-						'relation' => 'AND',
-						array(
-							'key' => MMGWC_META_MODE,
-							'value' => $mode,
-							'compare' => '=',
-						),
-					),
 				)
 			);
 			if ( ! is_array( $order_ids ) ) {
 				return true;
 			}
 			foreach ( $order_ids as $order_id ) {
-				if ( (int) $order_id !== $current_order_id ) {
+				if ( (int) $order_id === $current_order_id ) {
+					continue;
+				}
+				// Not part of the search, because classic order storage ignores a second condition.
+				$other = wc_get_order( $order_id );
+				if ( ! $other || (string) $other->get_meta( MMGWC_META_MODE ) === $mode ) {
 					return true;
 				}
 			}
