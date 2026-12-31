@@ -8,6 +8,7 @@ All notable changes to MMG Checkout for WooCommerce are recorded here. The forma
 
 - Analytics, the overview and exports count MMG Checkout, app approval and MMG transfer, and only paid orders. Totals can differ from earlier versions. Exports have a new last column, "Method".
 - "Stop after missed periods" for subscriptions allows the number of periods you set. It counted the period in progress and stopped one early. A store that set a higher number to allow for this can lower it.
+- A subscription renewed before its due date keeps the days already paid for. The next period starts on the due date. A late payment still starts it on the payment day.
 - An unpaid MMG Checkout order goes on hold when its payment needs review, so nobody pays it twice.
 - The styles for the checkout load only where a checkout is shown, and each page makes fewer database reads.
 - "Turn a product into a subscription" lists whole products. Settings saved on a single variation had no effect.
