@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * Self-contained QR code SVG generator so payment link tokens never leave the site.
  * Supports Version 1–10 QR codes with error correction level M and byte (8-bit) mode,
- * which comfortably covers payment-link URLs (up to ~321 bytes).
+ * which comfortably covers payment-link URLs (up to 213 bytes).
  *
  * Algorithm reference: ISO/IEC 18004 (QR Code).
  */
@@ -187,6 +187,7 @@ final class MMGWC_QR_Generator {
 		// Dark module (always 1 at ( (4*version)+9, 8 ) ).
 		$matrix[ ( 4 * $version ) + 9 ][8] = 1;
 		$reserved[ ( 4 * $version ) + 9 ][8] = true;
+		self::place_version_info( $matrix, $reserved, $version, $n );
 
 		self::place_data_bits( $matrix, $reserved, $final_bits, $n );
 
@@ -363,6 +364,25 @@ final class MMGWC_QR_Generator {
 		}
 	}
 
+	/**
+	 * Versions 7 and up name their version in two 6x3 blocks beside the finders.
+	 */
+	private static function place_version_info( array &$m, array &$r, int $version, int $n ): void {
+		$table = array( 7 => 0x07C94, 8 => 0x085BC, 9 => 0x09A99, 10 => 0x0A4D3 );
+		if ( ! isset( $table[ $version ] ) ) {
+			return;
+		}
+		for ( $i = 0; $i < 18; $i++ ) {
+			$on = ( $table[ $version ] >> $i ) & 1;
+			$a  = $n - 11 + $i % 3;
+			$b  = intdiv( $i, 3 );
+			$m[ $a ][ $b ] = $on;
+			$r[ $a ][ $b ] = true;
+			$m[ $b ][ $a ] = $on;
+			$r[ $b ][ $a ] = true;
+		}
+	}
+
 	private static function place_data_bits( array &$m, array &$r, array $bits, int $n ): void {
 		$bit_idx = 0;
 		$up = true;
@@ -425,8 +445,8 @@ final class MMGWC_QR_Generator {
 		for ( $i = 9; $i <= 14; $i++ ) { $m[ 14 - $i ][8] = $bits[ $i ]; }
 
 		// Around bottom-left and top-right.
-		for ( $i = 0; $i <= 7; $i++ ) { $m[ $n - 1 - $i ][8] = $bits[ $i ]; }
-		for ( $i = 8; $i <= 14; $i++ ) { $m[8][ $n - 15 + $i ] = $bits[ $i ]; }
+		for ( $i = 0; $i <= 6; $i++ ) { $m[ $n - 1 - $i ][8] = $bits[ $i ]; }
+		for ( $i = 7; $i <= 14; $i++ ) { $m[8][ $n - 15 + $i ] = $bits[ $i ]; }
 	}
 
 	private static function penalty( array $m, int $n ): int {
