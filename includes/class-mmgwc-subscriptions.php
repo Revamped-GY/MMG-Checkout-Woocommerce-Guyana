@@ -768,7 +768,7 @@ if ( $missed_cycles !== $stored_missed ) {
 }
 
 $stop_cycles = absint( $settings['stop_after_cycles'] ?? 0 );
-if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
+if ( $stop_cycles > 0 && $missed_cycles > $stop_cycles ) {
 	if ( $current_status !== 'stopped' ) {
 		self::update_status( $id, 'stopped' );
 	}
