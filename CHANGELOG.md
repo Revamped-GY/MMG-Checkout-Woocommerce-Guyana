@@ -47,7 +47,8 @@ Subscriptions
 QR payments
 
 - QR codes for links over 106 characters can be scanned.
-- On a link that takes many payments, an order that staff still check no longer blocks the next customer.
+- On a link that takes many payments, each customer gets their own order. Two customers who opened it before either had paid shared one. A cookie that lasts a day tells them apart. A link keeps at most 20 orders open, and an order that nobody used for an hour goes to the next customer.
+- An order that staff still check no longer blocks the next customer of such a link.
 - Every open link stays in the list, and a deleted link stays deleted.
 - A link for a product that is no longer sold tells the customer to contact the store.
 

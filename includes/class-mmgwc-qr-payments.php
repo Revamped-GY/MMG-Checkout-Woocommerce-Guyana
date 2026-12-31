@@ -16,6 +16,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class MMGWC_QR_Payments {
 	private const TRANSIENT_PREFIX = 'mmgwc_qr_tpl_';
 	private const ORDER_LOCK_PREFIX = 'mmgwc_qr_order_lock_';
+	private const VISITOR_COOKIE = 'mmgwc_qr_visitor';
+	private const MAX_OPEN_ORDERS = 20;
 	public const INDEX_OPTION      = 'mmgwc_qr_templates_index';
 
 	private static $handled = false;
@@ -114,8 +116,7 @@ final class MMGWC_QR_Payments {
 			self::render_public_message( 'This invoice is already paid. Thank you.' );
 			return;
 		}
-		// Repeated requests reuse one open order. A paid order on a reusable link,
-		// or a cancelled one, is replaced.
+		// Repeated requests of one visitor reuse an open order.
 		$order = self::reusable_order( $tpl );
 
 		if ( $expires_at && $now > $expires_at ) {
@@ -318,9 +319,17 @@ final class MMGWC_QR_Payments {
 				return $existing;
 			}
 
-			$order = self::create_order_from_template( $token, $tpl );
+			$many  = (string) ( $tpl['one_time'] ?? 'yes' ) !== 'yes';
+			$order = $many ? self::order_for_next_visitor( $tpl ) : false;
+			if ( $order && isset( $tpl['open_orders'][ $order->get_id() ] ) ) {
+				return $order;
+			}
+			$order = $order ?: self::create_order_from_template( $token, $tpl );
 			if ( $order && is_object( $order ) && method_exists( $order, 'get_id' ) ) {
 				$tpl['order_id'] = (int) $order->get_id();
+				if ( $many ) {
+					$tpl['open_orders'][ $tpl['order_id'] ] = array( 'visitor' => self::visitor( true ), 'at' => time() );
+				}
 				self::set_template( $token, $tpl, max( 60, $ttl_seconds ) );
 				return $order;
 			}
@@ -332,28 +341,81 @@ final class MMGWC_QR_Payments {
 	}
 
 	/**
-	 * The template's current order, unless the link needs a new one: after a
-	 * payment on a link that takes more than one, or after a cancelled payment.
+	 * The open order of this link, unless it needs a new one after a cancelled payment.
+	 * On a link that takes many payments, the open order of this visitor.
 	 */
 	private static function reusable_order( array $tpl ) {
-		$order_id = absint( $tpl['order_id'] ?? 0 );
-		$order = $order_id > 0 && function_exists( 'wc_get_order' ) ? wc_get_order( $order_id ) : false;
-		if ( ! $order || in_array( (string) $order->get_status(), array( 'cancelled', 'trash' ), true ) ) {
-			return false;
+		if ( (string) ( $tpl['one_time'] ?? 'yes' ) === 'yes' ) {
+			$order_id = absint( $tpl['order_id'] ?? 0 );
+			$order = $order_id > 0 && function_exists( 'wc_get_order' ) ? wc_get_order( $order_id ) : false;
+			return $order && ! in_array( (string) $order->get_status(), array( 'cancelled', 'trash' ), true ) ? self::open_to_everyone( $order ) : false;
 		}
-		$one_time = (string) ( $tpl['one_time'] ?? 'yes' ) === 'yes';
-		// On a link that takes many payments, one that staff still check must not block the next customer.
-		if ( ! $one_time && ! in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true ) ) {
-			return false;
+		$visitor = self::visitor();
+		foreach ( (array) ( $tpl['open_orders'] ?? array() ) as $order_id => $row ) {
+			if ( $visitor !== '' && hash_equals( (string) $row['visitor'], $visitor ) ) {
+				$order = wc_get_order( $order_id );
+				if ( $order && in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true ) ) {
+					return self::open_to_everyone( $order );
+				}
+			}
 		}
+		return false;
+	}
+
+	/**
+	 * Anyone with the link can pay, so an unpaid order opened by one signed-in
+	 * customer must not stay locked to that account.
+	 */
+	private static function open_to_everyone( $order ) {
 		$settled = $order->is_paid() || $order->get_status() === 'refunded';
-		// Anyone with the link can pay, so an unpaid order opened by one signed-in
-		// customer must not stay locked to that account.
 		if ( ! $settled && $order->get_customer_id() > 0 && $order->get_customer_id() !== get_current_user_id() ) {
 			$order->set_customer_id( 0 );
 			$order->save();
 		}
 		return $order;
+	}
+
+	/**
+	 * An order that nobody used for an hour goes to the next visitor. At the limit the
+	 * newest open order is shared, so repeated requests cannot fill the store with orders.
+	 * An order that stays in open_orders is shared; one taken out belongs to this visitor.
+	 */
+	private static function order_for_next_visitor( array &$tpl ) {
+		$newest = false;
+		$tpl['open_orders'] = (array) ( $tpl['open_orders'] ?? array() );
+		foreach ( $tpl['open_orders'] as $order_id => $row ) {
+			$order = wc_get_order( $order_id );
+			if ( ! $order || ! in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true ) ) {
+				unset( $tpl['open_orders'][ $order_id ] );
+				continue;
+			}
+			if ( MMGWC_Subscriptions::is_payment_unresolved( $order ) ) {
+				continue;
+			}
+			$used_at = max( (int) $row['at'], (int) $order->get_meta( '_mmgwc_last_checkout_url_at' ) );
+			if ( time() - $used_at > HOUR_IN_SECONDS && WC_Gateway_MMGWC::keep_order_with_open_callback( true, $order ) ) {
+				unset( $tpl['open_orders'][ $order_id ] );
+				return self::open_to_everyone( $order );
+			}
+			$newest = $order;
+		}
+		return $newest && count( $tpl['open_orders'] ) >= self::MAX_OPEN_ORDERS ? self::open_to_everyone( $newest ) : false;
+	}
+
+	/**
+	 * A random number in a cookie tells the customers of one link apart. The link
+	 * stores only its hash.
+	 */
+	private static function visitor( bool $create = false ): string {
+		$value = isset( $_COOKIE[ self::VISITOR_COOKIE ] ) && is_string( $_COOKIE[ self::VISITOR_COOKIE ] ) ? $_COOKIE[ self::VISITOR_COOKIE ] : '';
+		if ( ! preg_match( '/^[a-f0-9]{32}$/', $value ) ) {
+			if ( ! $create ) {
+				return '';
+			}
+			$value = bin2hex( random_bytes( 16 ) );
+			wc_setcookie( self::VISITOR_COOKIE, $value, time() + DAY_IN_SECONDS, is_ssl(), true );
+		}
+		return hash( 'sha256', $value );
 	}
 
 	public static function validate_template( array $tpl ) {

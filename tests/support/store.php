@@ -111,6 +111,7 @@ function wc_get_is_paid_statuses() { return array( 'processing', 'completed' ); 
 function wc_get_order_statuses() { return array( 'wc-pending' => 'Pending payment', 'wc-processing' => 'Processing', 'wc-on-hold' => 'On hold', 'wc-completed' => 'Completed', 'wc-cancelled' => 'Cancelled', 'wc-refunded' => 'Refunded', 'wc-failed' => 'Failed' ); }
 function wc_format_decimal( $v, $d = 2 ) { return number_format( (float) $v, $d, '.', '' ); }
 function wc_price( $v ) { return '<bdi>&#36;' . number_format( $v ) . '</bdi>'; } function wc_clean( $v ) { return trim( $v ); }
+function is_ssl() { return true; } function user_can() { return false; } function wc_setcookie( $name, $value ) { $_COOKIE[ $name ] = $value; }
 function wc_add_notice( $m, $t = '' ) { global $T; $T->notices[] = $m; }
 function wc_get_order( $id ) { global $T; return isset( $T->orders[ (int) $id ] ) ? WC_Order::load( (int) $id ) : false; }
 function wc_get_orders( $q ) { global $T; $out = array(); foreach ( $T->orders as $id => $row ) { if ( isset( $q['meta_key'] ) && ! in_array( (string) ( $row['meta'][ $q['meta_key'] ] ?? "\0" ), array_map( 'strval', (array) $q['meta_value'] ), true ) ) { continue; }
@@ -143,6 +144,7 @@ class WC_Order { public $id, $d, $base; private $transition = false;
 	function get_meta( $k ) { return $this->d['meta'][ $k ] ?? ''; } function update_meta_data( $k, $v ) { $this->d['meta'][ $k ] = $v; } function delete_meta_data( $k ) { unset( $this->d['meta'][ $k ] ); }
 	function add_order_note( $n ) { global $T; $T->orders[ $this->id ]['notes'][] = $n; }
 	function set_payment_method( $m, $t = '' ) { $this->d['method'] = $m; $this->d['title'] = $t; }
+	function set_payment_method_title( $t ) { $this->d['title'] = $t; } function set_customer_id( $id ) { $this->d['customer'] = $id; }
 	function get_changes() { return $this->d['status'] !== $this->base['status'] ? array( 'status' => $this->d['status'] ) : array(); } function get_base_data() { return array( 'status' => $this->base['status'], 'date_paid' => $this->base['paid'], 'date_completed' => $this->base['completed'] ); }
 	function set_date_paid( $v ) { $this->d['paid'] = $v; } function set_date_completed( $v ) { $this->d['completed'] = $v; }
 	function set_status( $s, $note = '' ) { $from = $this->d['status']; if ( $from !== $s ) { $this->d['status'] = $s; $this->transition = array( $this->transition ? $this->transition[0] : $from, $s, $note ); if ( $this->is_paid() && ! $this->d['paid'] ) { $this->d['paid'] = new Paid_Date(); } } }
