@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 define( 'ABSPATH', __DIR__ . '/' );
 define( 'HOUR_IN_SECONDS', 3600 );
+define( 'MMGWC_VERSION', '2.16.0' );
 
 final class WP_Error {
 	private $code;
@@ -36,7 +37,8 @@ function add_filter( ...$args ): void {}
 function add_action( ...$args ): void {}
 function home_url( string $path = '/' ): string { return 'https://store.example' . $path; }
 function wp_safe_remote_get( string $url, array $args = array() ) {
-	global $responses;
+	global $responses, $requested;
+	$requested[] = $url;
 	return isset( $responses[ $url ] ) ? array( 'body' => $responses[ $url ] ) : new WP_Error( 'offline', 'Network unavailable in the unit test.' );
 }
 function wp_remote_retrieve_response_code( $response ): int { return 200; }
@@ -131,6 +133,11 @@ $plugin_context = array( 'plugin' => 'mmg-checkout-woocommerce.php' );
 $result = MMGWC_Updater::download_verified_package( false, 'https://example.com/changed.zip', null, $plugin_context );
 updater_check( is_wp_error( $result ) && $result->get_error_code() === 'mmgwc_update_package_changed', 'A changed package URL for this plugin fails closed.' );
 
+$remote_info->version = '9.0.0';
+$result = MMGWC_Updater::download_verified_package( false, $package, null, $plugin_context );
+updater_check( is_wp_error( $result ), 'A kept answer for a newer release without a checksum never installs.' );
+$remote_info->version = '2.16.0';
+
 $saved_remote_info = $remote_info;
 $remote_info = false;
 $result = MMGWC_Updater::download_verified_package( false, $package, null, $plugin_context );
@@ -173,6 +180,16 @@ $publish( $all_names, updater_sign( '3.0.0', 'other' ) );
 updater_check( $fetch->invoke( null ) === false, 'A GitHub release with a signature for another package is not offered.' );
 $publish( array( $zip_name, $zip_name . '.sha256' ), '' );
 updater_check( $fetch->invoke( null ) === false, 'A GitHub release without a signature is not offered.' );
+
+$installed_zip = 'mmg-checkout-woocommerce-v2.16.0.zip';
+$installed_assets = array();
+foreach ( array( '', '.sha256', '.sig' ) as $suffix ) {
+	$installed_assets[] = array( 'name' => $installed_zip . $suffix, 'browser_download_url' => str_replace( 'v3.0.0', 'v2.16.0', $base ) . $installed_zip . $suffix );
+}
+$responses = array( 'https://api.github.com/repos/Revamped-GY/MMG-Checkout-Woocommerce-Guyana/releases/latest' => json_encode( array( 'tag_name' => 'v2.16.0', 'assets' => $installed_assets ) ) );
+$requested = array();
+$info = $fetch->invoke( null );
+updater_check( is_object( $info ) && $info->version === '2.16.0' && count( $requested ) === 1, 'The installed release is recognised with one request.' );
 
 $manifest = new ReflectionMethod( MMGWC_Updater::class, 'fetch_from_json_manifest' );
 $manifest->setAccessible( true );
