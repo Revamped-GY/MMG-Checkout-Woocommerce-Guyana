@@ -29,9 +29,7 @@ final class MMGWC_Initiated_Payments {
 		add_action( 'wp_ajax_mmgwc_initiated_status', array( __CLASS__, 'ajax_status' ) );
 		add_action( 'wp_ajax_nopriv_mmgwc_initiated_status', array( __CLASS__, 'ajax_status' ) );
 		add_action( 'woocommerce_thankyou_mmg_initiated', array( __CLASS__, 'render_customer_status' ), 10, 1 );
-		if ( (string) get_option( self::PENDING_MARKER, 'no' ) === 'yes' ) {
-			add_action( 'init', array( __CLASS__, 'recover_in_background' ), 1 );
-		}
+		add_action( 'init', array( __CLASS__, 'recover_in_background' ), 1 );
 	}
 
 	public static function recover_in_background(): void {

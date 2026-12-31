@@ -957,9 +957,7 @@ private function maybe_migrate_checkout_urls(): void {
 		add_action( 'woocommerce_email_after_order_table', array( __CLASS__, 'email_display_mmg_meta' ), 10, 4 );
 		add_filter( 'woocommerce_cancel_unpaid_order', array( __CLASS__, 'keep_order_with_open_callback' ), 20, 2 );
 		add_action( self::HOSTED_CALLBACK_HOOK, array( __CLASS__, 'process_queued_callback' ), 10, 1 );
-		if ( (string) get_option( self::HOSTED_CALLBACK_QUEUE_MARKER, 'no' ) === 'yes' ) {
-			add_action( 'init', array( __CLASS__, 'recover_in_background' ), 1 );
-		}
+		add_action( 'init', array( __CLASS__, 'recover_in_background' ), 1 );
 	}
 
 	/**

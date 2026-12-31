@@ -171,7 +171,7 @@ final class MMGWC_Features {
 				$flags[ $slug ] = ! empty( $def['default'] );
 			}
 		}
-		update_option( self::OPTION_FLAGS, $flags, false );
+		update_option( self::OPTION_FLAGS, $flags, true );
 
 		// Ensure Administrator has all MMG caps.
 		self::ensure_admin_caps();
@@ -249,7 +249,7 @@ final class MMGWC_Features {
 			}
 			$flags[ $slug ] = ! empty( $new_flags[ $slug ] );
 		}
-		update_option( self::OPTION_FLAGS, $flags, false );
+		update_option( self::OPTION_FLAGS, $flags, true );
 	}
 
 	public static function user_can( string $feature ): bool {
