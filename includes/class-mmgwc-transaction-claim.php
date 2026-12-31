@@ -38,7 +38,7 @@ final class MMGWC_Transaction_Claim {
 		if ( $owner === null ) {
 			return MMGWC_Atomic_Option::reserve( $key, (string) $order_id );
 		}
-		if ( (int) $owner > 0 && function_exists( 'wc_get_order' ) && ! wc_get_order( (int) $owner ) && MMGWC_Atomic_Option::replace_reserved_value( $key, $owner, (string) $order_id ) ) {
+		if ( (int) $owner > 0 && MMGWC_Initiated_Payments::order_is_gone( (int) $owner ) && MMGWC_Atomic_Option::replace_reserved_value( $key, $owner, (string) $order_id ) ) {
 			$replaced = (int) $owner;
 			return true;
 		}
