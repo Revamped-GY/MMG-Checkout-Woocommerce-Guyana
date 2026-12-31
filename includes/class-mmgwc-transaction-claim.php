@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class MMGWC_Transaction_Claim {
 	private const PREFIX = 'mmgwc_payment_claim_';
 	// The transaction ID an MMG transfer order recorded (WC_Gateway_MMGWC_Transfer::META_TXN_ID).
-	private const TRANSFER_META = '_mmg_transfer_transaction_id';
+	public const TRANSFER_META = '_mmg_transfer_transaction_id';
 
 	public static function canonical( string $transaction_id ): string {
 		$id = ltrim( strtoupper( (string) preg_replace( '/[\s\-.\/#]+/', '', $transaction_id ) ), '0' );
