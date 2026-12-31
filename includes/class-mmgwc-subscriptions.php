@@ -15,6 +15,7 @@ final class MMGWC_Subscriptions {
 
 		// Cron for reminders.
 		add_action( self::CRON_HOOK, array( __CLASS__, 'run_cron' ) );
+		add_action( 'admin_init', array( __CLASS__, 'schedule_cron' ) );
 
 		// Restrict gateways on renewal order-pay pages.
 		add_filter( 'woocommerce_available_payment_gateways', array( __CLASS__, 'filter_gateways_for_renewal' ), 20 );
@@ -40,7 +41,7 @@ final class MMGWC_Subscriptions {
 		}
 	}
 
-	private static function schedule_cron(): void {
+	public static function schedule_cron(): void {
 		if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {
 			wp_schedule_event( time() + 60, 'hourly', self::CRON_HOOK );
 		}
