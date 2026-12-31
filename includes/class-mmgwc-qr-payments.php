@@ -41,9 +41,7 @@ final class MMGWC_QR_Payments {
 		if ( ! defined( 'DONOTCACHEDB' ) ) {
 			define( 'DONOTCACHEDB', true );
 		}
-		add_action( 'send_headers', function() {
-			nocache_headers();
-		}, 0 );
+		nocache_headers();
 	}
 
 	public static function maybe_handle_public_parse( $wp ): void {
@@ -299,15 +297,20 @@ final class MMGWC_QR_Payments {
 
 		$lock_key = self::ORDER_LOCK_PREFIX . hash( 'sha256', $token );
 		$owned_lock = MMGWC_Atomic_Option::acquire_lock( $lock_key, 30 );
+		for ( $try = 0; $owned_lock === '' && $try < 5; $try++ ) {
+			// Another customer opens the link at the same moment.
+			usleep( 200000 );
+			$owned_lock = MMGWC_Atomic_Option::acquire_lock( $lock_key, 30 );
+		}
 		if ( $owned_lock === '' ) {
 			// Another request may have just published the winning order. Reuse it
 			// when visible instead of creating a competing order.
-			$fresh = self::get_template( $token );
+			$fresh = self::get_template( $token, true );
 			return is_array( $fresh ) ? self::reusable_order( $fresh ) : false;
 		}
 
 		try {
-			$fresh = self::get_template( $token );
+			$fresh = self::get_template( $token, true );
 			if ( ! is_array( $fresh ) ) {
 				// Staff deleted the link meanwhile.
 				return false;
@@ -328,7 +331,8 @@ final class MMGWC_QR_Payments {
 			if ( $order && is_object( $order ) && method_exists( $order, 'get_id' ) ) {
 				$tpl['order_id'] = (int) $order->get_id();
 				if ( $many ) {
-					$tpl['open_orders'][ $tpl['order_id'] ] = array( 'visitor' => self::visitor( true ), 'at' => time() );
+					self::mark_used( $order );
+					$tpl['open_orders'][ $tpl['order_id'] ] = self::visitor( true );
 				}
 				self::set_template( $token, $tpl, max( 60, $ttl_seconds ) );
 				return $order;
@@ -351,15 +355,25 @@ final class MMGWC_QR_Payments {
 			return $order && ! in_array( (string) $order->get_status(), array( 'cancelled', 'trash' ), true ) ? self::open_to_everyone( $order ) : false;
 		}
 		$visitor = self::visitor();
-		foreach ( (array) ( $tpl['open_orders'] ?? array() ) as $order_id => $row ) {
-			if ( $visitor !== '' && hash_equals( (string) $row['visitor'], $visitor ) ) {
+		foreach ( (array) ( $tpl['open_orders'] ?? array() ) as $order_id => $owner ) {
+			if ( $visitor !== '' && hash_equals( (string) $owner, $visitor ) ) {
 				$order = wc_get_order( $order_id );
 				if ( $order && in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true ) ) {
+					self::mark_used( $order );
 					return self::open_to_everyone( $order );
 				}
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * An order that its customer opened or tried to pay within the last hour is not
+	 * given to someone else.
+	 */
+	private static function mark_used( $order ): void {
+		$order->update_meta_data( MMGWC_META_QR_USED_AT, time() );
+		$order->save();
 	}
 
 	/**
@@ -383,17 +397,17 @@ final class MMGWC_QR_Payments {
 	private static function order_for_next_visitor( array &$tpl ) {
 		$newest = false;
 		$tpl['open_orders'] = (array) ( $tpl['open_orders'] ?? array() );
-		foreach ( $tpl['open_orders'] as $order_id => $row ) {
+		foreach ( array_keys( $tpl['open_orders'] ) as $order_id ) {
 			$order = wc_get_order( $order_id );
 			if ( ! $order || ! in_array( (string) $order->get_status(), array( 'pending', 'failed' ), true ) ) {
 				unset( $tpl['open_orders'][ $order_id ] );
 				continue;
 			}
-			if ( MMGWC_Subscriptions::is_payment_unresolved( $order ) ) {
+			if ( MMGWC_Subscriptions::is_payment_unresolved( $order ) || ! WC_Gateway_MMGWC::keep_order_with_open_callback( true, $order ) ) {
 				continue;
 			}
-			$used_at = max( (int) $row['at'], (int) $order->get_meta( '_mmgwc_last_checkout_url_at' ) );
-			if ( time() - $used_at > HOUR_IN_SECONDS && WC_Gateway_MMGWC::keep_order_with_open_callback( true, $order ) ) {
+			$used_at = max( (int) $order->get_meta( MMGWC_META_QR_USED_AT ), (int) $order->get_meta( '_mmgwc_last_checkout_url_at' ) );
+			if ( time() - $used_at > HOUR_IN_SECONDS ) {
 				unset( $tpl['open_orders'][ $order_id ] );
 				return self::open_to_everyone( $order );
 			}
@@ -469,8 +483,20 @@ final class MMGWC_QR_Payments {
 		return '';
 	}
 
-	private static function get_template( string $token ) {
-		return get_transient( self::TRANSIENT_PREFIX . $token );
+	/**
+	 * WordPress keeps the first read of a transient for the whole request. A request that
+	 * waited for the lock needs what the request before it saved.
+	 */
+	private static function get_template( string $token, bool $fresh = false ) {
+		$key = self::TRANSIENT_PREFIX . $token;
+		if ( $fresh && wp_using_ext_object_cache() ) {
+			return wp_cache_get( $key, 'transient', true );
+		}
+		if ( $fresh ) {
+			wp_cache_delete( '_transient_' . $key, 'options' );
+			wp_cache_delete( '_transient_timeout_' . $key, 'options' );
+		}
+		return get_transient( $key );
 	}
 
 	private static function set_template( string $token, array $tpl, int $ttl ): void {

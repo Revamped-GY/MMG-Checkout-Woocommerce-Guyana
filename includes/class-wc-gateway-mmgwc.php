@@ -873,6 +873,10 @@ private function maybe_migrate_checkout_urls(): void {
 		$order->delete_meta_data( '_mmgwc_last_checkout_url_at' );
 		$order->delete_meta_data( '_mmgwc_last_checkout_url_mode' );
 		$order->delete_meta_data( '_mmg_initiated_at' );
+		if ( (int) $order->get_meta( MMGWC_META_QR_USED_AT ) > 0 ) {
+			// The customer comes back from MMG and may try again.
+			$order->update_meta_data( MMGWC_META_QR_USED_AT, time() );
+		}
 		if ( ! $preserve_verification_snapshot ) {
 			$order->delete_meta_data( MMGWC_META_MERCHANT_TXN_ID );
 			$order->delete_meta_data( MMGWC_META_EXPECTED_AMOUNT );

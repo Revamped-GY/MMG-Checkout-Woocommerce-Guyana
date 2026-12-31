@@ -34,11 +34,11 @@ function visit( string $token, string $visitor = '' ): int {
 	return $order ? $order->get_id() : 0;
 }
 function set( int $order_id, string $status ): void { wc_get_order( $order_id )->update_status( $status ); }
-/** Move the last use of every open order back. */
-function wait( string $token, int $seconds ): void {
+/** Move the last use of every order back. */
+function wait( int $seconds ): void {
 	global $T;
-	foreach ( $T->transients[ 'mmgwc_qr_tpl_' . $token ]['open_orders'] as $id => $row ) {
-		$T->transients[ 'mmgwc_qr_tpl_' . $token ]['open_orders'][ $id ]['at'] -= $seconds;
+	foreach ( $T->orders as $id => $row ) {
+		$T->orders[ $id ]['meta'][ MMGWC_META_QR_USED_AT ] -= $seconds;
 	}
 }
 
@@ -57,11 +57,21 @@ check( ! in_array( visit( $token, 'bob' ), array( 0, $bob ), true ), 'A payment 
 
 $token = link_for( 'no' );
 $first = visit( $token, 'ann' );
-wait( $token, HOUR_IN_SECONDS - 60 );
+wait( HOUR_IN_SECONDS - 60 );
 check( visit( $token, 'bob' ) !== $first, 'An order opened less than an hour ago stays with its customer' );
-wait( $token, 120 );
+visit( $token, 'ann' );
+wait( 120 );
+check( visit( $token, 'flo' ) !== $first, 'Opening the link again keeps the order for another hour' );
+wait( HOUR_IN_SECONDS );
 $T->orders[ $first ]['meta']['_mmgwc_last_checkout_url_at'] = time() - 60;
 check( visit( $token, 'cy' ) !== $first, 'An order whose MMG page was opened again stays with its customer' );
+$T->orders[ $first ]['meta'] = array( MMGWC_META_QR_USED_AT => time() - 2 * HOUR_IN_SECONDS, '_mmgwc_last_checkout_url_at' => time() - 2 * HOUR_IN_SECONDS );
+$order = wc_get_order( $first );
+$clear = new ReflectionMethod( 'WC_Gateway_MMGWC', 'clear_checkout_session_meta' );
+$clear->setAccessible( true );
+$clear->invoke( WC()->payment_gateways()->payment_gateways()['mmg_checkout'], $order );
+$order->save();
+check( visit( $token, 'cy' ) !== $first, 'A customer who comes back from MMG without paying keeps the order' );
 $T->orders[ $first ]['meta'] = array( MMGWC_META_REVIEW_TXN_ID => '5' );
 check( visit( $token, 'di' ) !== $first, 'An order with a payment to review does not go to another customer' );
 $T->orders[ $first ]['meta'] = array();
@@ -69,12 +79,26 @@ $T->orders[ $first ]['customer'] = 7;
 check( visit( $token, 'ed' ) === $first && $T->orders[ $first ]['customer'] === 0, 'An order nobody used for an hour goes to the next customer, without the account of the first' );
 check( ! in_array( visit( $token, 'ann' ), array( 0, $first ), true ), 'Its first customer then gets a new order' );
 
+// Two customers at the same moment: the second one read the link before the first one had an order.
+foreach ( array( 'no', 'yes' ) as $one_time ) {
+	$token = link_for( $one_time );
+	$before = get_transient( 'mmgwc_qr_tpl_' . $token );
+	$ann = visit( $token, 'ann' );
+	$T->stale[ 'mmgwc_qr_tpl_' . $token ] = $before;
+	$bob = visit( $token, 'bob' );
+	check( $bob > 0 && ( $ann === $bob ) === ( $one_time === 'yes' ) && visit( $token, 'ann' ) === $ann, "A link read before another customer's order was saved is read again (one payment: {$one_time})" );
+}
+
 $token = link_for( 'no' );
 for ( $i = 0; $i < 100; $i++ ) {
 	$last = visit( $token );
 }
 check( count( $T->orders ) === 20 && $last > 0, 'Requests without a cookie cannot create more than 20 open orders' );
 $count = count( $T->transients[ 'mmgwc_qr_tpl_' . $token ]['open_orders'] );
+$wpdb->rows['mmgwc_hosted_callback_queue_present'] = 'yes';
+$wpdb->rows[ 'mmgwc_hosted_callback_' . str_repeat( 'a', 64 ) ] = json_encode( array( 'order_id' => $last ) );
+check( ! in_array( visit( $token ), array( 0, $last ), true ), 'At the limit, an order whose payment is being checked is not shared' );
+unset( $wpdb->rows[ 'mmgwc_hosted_callback_' . str_repeat( 'a', 64 ) ] );
 wc_get_order( $last )->payment_complete( '2' );
 check( ! in_array( visit( $token, 'ann' ), array( 0, $last ), true ) && $count === 20, 'After a payment there is room for a new order' );
 
