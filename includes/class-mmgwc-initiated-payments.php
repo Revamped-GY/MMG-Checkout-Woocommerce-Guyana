@@ -681,6 +681,16 @@ final class MMGWC_Initiated_Payments {
 		}
 
 		wp_enqueue_style( 'mmgwc-gateway-frontend', MMGWC_PLUGIN_URL . 'assets/css/gateway.css', array(), MMGWC_VERSION );
+		$refused = $order->get_status() === 'failed' && in_array( strtolower( trim( (string) $order->get_meta( MMGWC_META_INITIATED_STATUS ) ) ), self::failed_provider_statuses(), true );
+		if ( $refused ) {
+			?>
+			<section class="mmgwc-initiated-status" data-state="failed">
+				<h2>MMG payment not completed</h2>
+				<p class="mmgwc-initiated-status__message" role="status">No payment was taken. You can pay for this order again.</p>
+			</section>
+			<?php
+			return;
+		}
 		if ( self::customer_must_not_approve( $order ) ) {
 			?>
 			<section class="mmgwc-initiated-status" data-state="review">
