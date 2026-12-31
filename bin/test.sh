@@ -17,6 +17,12 @@ if ! lint=$(find . -name '*.php' -not -path './build/*' -not -path './vendor/*' 
 	exit 1
 fi
 
+# Orders in classic storage are found with meta_key and meta_value only.
+if grep -rn "'meta_query'" includes; then
+	echo "WooCommerce ignores meta_query for orders in classic storage. Use meta_key and meta_value."
+	exit 1
+fi
+
 for test in tests/run-*.php; do
 	output=$(php "$test" 2>&1) || { echo "$output"; echo "Failed: $test"; exit 1; }
 	if grep -qE '^(PHP )?(Warning|Notice|Deprecated|Fatal error):' <<<"$output"; then

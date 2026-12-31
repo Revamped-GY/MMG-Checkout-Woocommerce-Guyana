@@ -66,12 +66,9 @@ final class MMGWC_Payment_Requests {
 			'paginate'   => true,
 			'orderby'    => 'date_created',
 			'order'      => 'DESC',
-			'meta_query' => array(
-				array(
-					'key'   => MMGWC_META_PAYMENT_REQUEST,
-					'value' => 'yes',
-				),
-			),
+			// Classic order storage ignores meta_query and would list every order.
+			'meta_key'   => MMGWC_META_PAYMENT_REQUEST,
+			'meta_value' => 'yes',
 		), $extra );
 		if ( ! empty( $statuses ) ) {
 			$args['status'] = $statuses;

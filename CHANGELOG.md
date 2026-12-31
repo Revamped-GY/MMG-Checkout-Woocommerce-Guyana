@@ -52,6 +52,7 @@ QR payments
 
 Admin
 
+- With classic order storage, Payment requests lists only payment requests. It listed every order.
 - The Logs page shows the latest lines across daily files, and a stopped export says so in the file.
 - The Importer does not offer to change the mode when wp-config.php sets it.
 - Turning My Invoices or subscriptions back on restores their account pages.

@@ -404,6 +404,10 @@ check_code( $result, 'amount_mismatch', 'An order without an immutable amount sn
 $orders_by_meta[ MMGWC_META_PROCESSED_TXN_ID . '|20373216965979' ] = array( 99 );
 $result = MMGWC_Payment_Verifier::verify_callback( $order, base_response(), base_lookup(), base_config() );
 check_code( $result, 'transaction_reused', 'A provider transaction ID used by another order is rejected.' );
+$registered_orders[99] = new WC_Order( 99, array_merge( base_meta(), array( MMGWC_META_MODE => 'sandbox' ) ) );
+$result = MMGWC_Payment_Verifier::verify_callback( $order, base_response(), base_lookup(), base_config() );
+check( ( $result['code'] ?? '' ) !== 'transaction_reused', 'The same ID on an order of the other mode is a different payment.' );
+unset( $registered_orders[99] );
 $orders_by_meta = array();
 
 $idempotent_meta = base_meta();
