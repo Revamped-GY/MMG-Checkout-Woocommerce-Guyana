@@ -376,6 +376,15 @@ final class WC_Gateway_MMGWC_Transfer extends WC_Payment_Gateway {
 			)
 		);
 
+		// WooCommerce logs a failed save and carries on, so read the order back before the cart is emptied.
+		$saved = MMGWC_Payment_Context::fresh_order( (int) $order->get_id() );
+		if ( ! $saved instanceof WC_Order || (string) $saved->get_meta( self::META_TXN_ID ) !== $txn ) {
+			MMGWC_Transaction_Claim::release( $txn, (int) $order->get_id() );
+			MMGWC_Logger::error( 'MMG transfer order could not be saved', array( 'order_id' => (int) $order->get_id() ) );
+			wc_add_notice( 'We could not save your order. Your transaction ID is not used yet. Please try again or contact us.', 'error' );
+			return array( 'result' => 'failure' );
+		}
+
 		if ( function_exists( 'WC' ) && WC()->cart ) {
 			WC()->cart->empty_cart();
 		}

@@ -180,6 +180,8 @@ class WC_Order {
 	}
 }
 
+final class MMGWC_Logger { public static function __callStatic( $level, $args ) {} }
+
 final class MMGWC_Atomic_Option {
 	public static $store = array();
 
@@ -242,7 +244,13 @@ final class MMGWC_Payment_Context {
 
 	// Like the real one: the stored order, not the copy the caller holds.
 	public static function fresh_order( int $order_id ) {
-		return wc_get_order( $order_id );
+		global $test_unsaved;
+		$order = wc_get_order( $order_id );
+		if ( $order && ! empty( $test_unsaved ) ) {
+			$order = clone $order;
+			$order->meta = array();
+		}
+		return $order;
 	}
 }
 
@@ -742,6 +750,12 @@ $test_orders[170]->meta[ WC_Gateway_MMGWC_Transfer::META_TXN_ID ] = '12345678';
 $test_orders[170]->update_status( 'cancelled' );
 $test_orders[170]->update_status( 'processing' );
 transfer_check( MMGWC_Atomic_Option::$store === $store_before, 'Other payment methods do not release or take claims.' );
+
+// WooCommerce can fail to save an order without an error.
+$test_unsaved = true;
+transfer_check( pay( $gateway, 190, '555666001' ) === 'failure' && claim_owner( '555666001' ) === '', 'An order that was not saved is refused and its ID stays free.' );
+$test_unsaved = false;
+transfer_check( pay( $gateway, 191, '555666001' ) === 'success', 'The same ID works on the next try.' );
 
 // Only administrators change the merchant number, the name, the title and the description.
 $old = array( 'enabled' => 'yes', 'merchant_number' => '6001234', 'merchant_name' => 'Test Shop', 'title' => 'Pay by MMG transfer', 'description' => 'Our text' );
