@@ -870,8 +870,8 @@ if ( $stop_cycles > 0 && $missed_cycles >= $stop_cycles ) {
 			'{customer_name}' => $customer_name,
 			'{product_name}'  => $product_name,
 			'{due_date}'      => $due_date,
-			'{amount}'        => wp_strip_all_tags( $amount ),
-			'{pay_link}'      => esc_url( $pay_link ),
+			'{amount}'        => html_entity_decode( wp_strip_all_tags( $amount ), ENT_QUOTES, 'UTF-8' ),
+			'{pay_link}'      => esc_url_raw( $pay_link ),
 			'{stage}'         => $stage,
 		);
 
