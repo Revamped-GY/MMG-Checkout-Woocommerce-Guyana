@@ -231,7 +231,7 @@ final class MMGWC_Support_Bundle {
 		// Anything else is either partially redacted (known IDs) or fully redacted by default.
 		$safe_keys = array(
 			'enabled', 'mode', 'debug', 'title', 'description',
-			'checkout_guide_enabled', 'initiated_enabled', 'initiated_authorised', 'initiated_title', 'initiated_description',
+			'checkout_guide_enabled', 'initiated_enabled', 'initiated_title', 'initiated_description',
 			'sandbox_checkout_url', 'live_checkout_url',
 			'sandbox_merchant_name', 'live_merchant_name',
 			'api_mwallet_base_url', 'sandbox_api_mwallet_base_url', 'live_api_mwallet_base_url',
@@ -284,30 +284,8 @@ final class MMGWC_Support_Bundle {
 	 * @return array<string, string> filename => content
 	 */
 	private static function collect_logs(): array {
-		$dir = '';
-		$paths = array();
-
-		// Try the default WooCommerce log dir.
-		$upload = wp_upload_dir();
-		if ( is_array( $upload ) && isset( $upload['basedir'] ) ) {
-			$candidate = trailingslashit( $upload['basedir'] ) . 'wc-logs/';
-			if ( is_dir( $candidate ) ) {
-				$dir = $candidate;
-			}
-		}
-
-		if ( $dir === '' && defined( 'WC_LOG_DIR' ) ) {
-			if ( is_string( WC_LOG_DIR ) && is_dir( WC_LOG_DIR ) ) {
-				$dir = WC_LOG_DIR;
-			}
-		}
-
-		if ( $dir !== '' ) {
-			$glob = glob( $dir . '*' . MMGWC_LOG_SOURCE . '*.log' );
-			if ( is_array( $glob ) ) {
-				$paths = $glob;
-			}
-		}
+		$dir = MMGWC_Maintenance::get_log_dir();
+		$paths = $dir !== '' ? (array) glob( $dir . '*' . MMGWC_LOG_SOURCE . '*.log' ) : array();
 
 		// If we can directly resolve the expected path for our handle, include it too.
 		$maybe = self::resolve_log_path_for_handle( MMGWC_LOG_SOURCE );
@@ -430,6 +408,15 @@ final class MMGWC_Support_Bundle {
 			'result_message' => (string) $order->get_meta( MMGWC_META_RESULT_MESSAGE ),
 			'last_verified_at' => (string) $order->get_meta( MMGWC_META_LAST_VERIFIED_AT ),
 			'processed_transaction_id' => (string) $order->get_meta( MMGWC_META_PROCESSED_TXN_ID ),
+			'verification_status' => (string) $order->get_meta( MMGWC_META_VERIFICATION_STATUS ),
+			'review_transaction_id' => (string) $order->get_meta( MMGWC_META_REVIEW_TXN_ID ),
+			// App approval and MMG transfer. The customer's number is left out.
+			'initiated_status' => (string) $order->get_meta( MMGWC_META_INITIATED_STATUS ),
+			'initiated_reference' => (string) $order->get_meta( MMGWC_META_INITIATED_REFERENCE ),
+			'initiated_expires_at' => (string) $order->get_meta( MMGWC_META_INITIATED_EXPIRES_AT ),
+			'initiated_last_check' => (string) $order->get_meta( MMGWC_META_INITIATED_LAST_CHECK ),
+			'initiated_attempts' => (string) $order->get_meta( MMGWC_META_INITIATED_ATTEMPTS ),
+			'transfer_transaction_id' => (string) $order->get_meta( WC_Gateway_MMGWC_Transfer::META_TXN_ID ),
 			'payment_request' => (string) $order->get_meta( MMGWC_META_PAYMENT_REQUEST ),
 			'payment_request_expires_at' => (string) $order->get_meta( MMGWC_META_PR_EXPIRES_AT ),
 			// FX metadata.

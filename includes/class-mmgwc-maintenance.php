@@ -28,7 +28,7 @@ final class MMGWC_Maintenance {
 		}
 	}
 
-	private static function get_log_dir(): string {
+	public static function get_log_dir(): string {
 		$logging = '\\Automattic\\WooCommerce\\Utilities\\LoggingUtil';
 		if ( method_exists( $logging, 'get_log_directory' ) ) {
 			return trailingslashit( (string) $logging::get_log_directory() );
