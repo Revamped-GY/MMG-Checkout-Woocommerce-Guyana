@@ -19,7 +19,7 @@ MMG Checkout for WooCommerce lets stores in Guyana take MMG payments online. Cus
 * Works with the classic checkout and the WooCommerce block checkout
 * Shows customers a short guide to the MMG login page
 * Can send a payment request to the customer's MMG app, using MMG's optional Merchant Initiated API
-* Can accept an MMG transfer to your merchant number: the customer, or someone paying for them, enters the MMG transaction ID at checkout and the order waits on hold until you find the payment in the MMG merchant portal
+* Can accept an MMG transfer to your merchant number: the customer, or someone paying for them, enters the MMG transaction ID at checkout and the order waits on hold until you find the payment in the MMG merchant portal (classic checkout and Guyana dollars only)
 * Converts other currencies to Guyana dollars for stores that do not sell in GYD
 
 = For the store =

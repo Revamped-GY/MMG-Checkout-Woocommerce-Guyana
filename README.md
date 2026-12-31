@@ -65,7 +65,7 @@ For more help, go to **MMG Checkout → Support Bundle** and send the file to [R
 
 ## For developers
 
-Settings can be set in `wp-config.php` instead of the database. The Diagnostics page lists every constant.
+Settings can be set in `wp-config.php` instead of the database. The Diagnostics page lists the account and API constants.
 
 | Filter | Purpose |
 |---|---|
