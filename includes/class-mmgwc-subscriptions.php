@@ -310,6 +310,10 @@ final class MMGWC_Subscriptions {
 			) );
 		}
 
+		if ( is_array( $renewed ) && (string) $renewed['status'] === 'cancelled' ) {
+			$order->add_order_note( 'This payment arrived after the store cancelled the subscription, which stays cancelled. Refund the customer or resume the subscription.' );
+		}
+
 		$order->update_meta_data( '_mmgwc_subscription_processed', 'yes' );
 		$order->save();
 
@@ -469,6 +473,11 @@ private static function compute_missed_cycles( string $due_mysql, string $today_
 			}
 		}
 
+		// A late payment is counted, but it does not undo a cancellation by the store.
+		if ( $renewed_id > 0 && $existing && (string) $existing->status === 'cancelled' ) {
+			unset( $fields['status'] );
+		}
+
 		// A renewal keeps the price that was locked for this subscription.
 		if ( $renewed_id > 0 && $existing && absint( $existing->lock_price ) === 1 && $existing->locked_unit_price !== null ) {
 			unset( $fields['lock_price'], $fields['locked_unit_price'] );
@@ -618,6 +627,10 @@ public static function get_subscriptions( array $args = array() ): array {
 		$table = self::table_name();
 		$now = current_time( 'mysql' );
 		$wpdb->update( $table, array( 'status' => $status, 'updated_at' => $now ), array( 'id' => $id ) );
+		$sub = $status === 'cancelled' ? self::get_subscription( $id ) : null;
+		if ( is_array( $sub ) && absint( $sub['renewal_order_id'] ?? 0 ) > 0 ) {
+			self::close_renewal_order( absint( $sub['renewal_order_id'] ), 'The store cancelled the subscription.' );
+		}
 	}
 
 	public static function update_next_due( int $id, string $next_due ): void {
@@ -823,7 +836,7 @@ if ( $stop_cycles > 0 && $missed_cycles > $stop_cycles ) {
 
 	public static function send_reminder_now( int $subscription_id ): bool {
 		$sub = self::get_subscription( $subscription_id );
-		if ( ! $sub ) {
+		if ( ! $sub || (string) $sub['status'] === 'cancelled' ) {
 			return false;
 		}
 		return self::send_renewal_email( $sub, 'manual' );
@@ -1125,7 +1138,7 @@ if ( $stop_cycles > 0 && $missed_cycles > $stop_cycles ) {
 		}
 		$subscription_id = absint( $order->get_meta( MMGWC_META_SUBSCRIPTION_ID ) );
 		$sub = $subscription_id > 0 ? self::get_subscription( $subscription_id ) : null;
-		if ( ! is_array( $sub ) || absint( $sub['renewal_order_id'] ?? 0 ) !== absint( $order->get_id() ) ) {
+		if ( ! is_array( $sub ) || ( $sub['status'] ?? '' ) === 'cancelled' || absint( $sub['renewal_order_id'] ?? 0 ) !== absint( $order->get_id() ) ) {
 			return false;
 		}
 		$expires_at = absint( $order->get_meta( MMGWC_META_SUBSCRIPTION_RENEWAL_EXPIRES_AT ) );

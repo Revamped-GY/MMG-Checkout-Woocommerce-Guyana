@@ -241,7 +241,9 @@ final class MMGWC_Subscriptions_Admin {
 		$fields = array( 'id' => (string) $id );
 
 		$out  = '<div class="mmgwc-actions">';
-		$out .= $post_form( 'Send reminder', 'mmgwc_subscriptions_send_now', $fields, 'mmgwc_subs_send_' . $id, 'button' );
+		if ( $status !== 'cancelled' ) {
+			$out .= $post_form( 'Send reminder', 'mmgwc_subscriptions_send_now', $fields, 'mmgwc_subs_send_' . $id, 'button' );
+		}
 		$out .= '<details class="mmgwc-menu"><summary aria-label="' . esc_attr( 'More actions for ' . $email ) . '"><span class="dashicons dashicons-ellipsis" aria-hidden="true"></span></summary><div class="mmgwc-menu-list">';
 		$out .= $post_form(
 			$lock_price ? 'Unlock price' : 'Lock price',
@@ -249,9 +251,9 @@ final class MMGWC_Subscriptions_Admin {
 			array( 'id' => (string) $id, 'lock' => $lock_price ? '0' : '1' ),
 			'mmgwc_subs_lock_' . $id
 		);
-		if ( $status === 'paused' ) {
+		if ( in_array( $status, array( 'paused', 'cancelled' ), true ) ) {
 			$out .= $post_form( 'Resume', 'mmgwc_subscriptions_set_status', array( 'id' => (string) $id, 'status' => 'active' ), 'mmgwc_subs_status_' . $id );
-		} elseif ( $status !== 'cancelled' ) {
+		} else {
 			$out .= $post_form( 'Pause', 'mmgwc_subscriptions_set_status', array( 'id' => (string) $id, 'status' => 'paused' ), 'mmgwc_subs_status_' . $id );
 		}
 		$date_id = 'mmgwc-due-' . $id;
