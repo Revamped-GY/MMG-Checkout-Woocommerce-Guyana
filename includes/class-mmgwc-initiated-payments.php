@@ -201,6 +201,7 @@ final class MMGWC_Initiated_Payments {
 			}
 			$order = $prepared_order;
 
+			self::schedule_check( (int) $order->get_id(), self::poll_interval(), false );
 			$request_started = true;
 			$response = MMGWC_API::initiate_payment(
 				$config,
@@ -360,8 +361,21 @@ final class MMGWC_Initiated_Payments {
 		$payment_method_changed = $order->get_payment_method() !== 'mmg_initiated';
 		$stored_status = strtolower( trim( (string) $order->get_meta( MMGWC_META_INITIATED_STATUS ) ) );
 		if ( $stored_status === 'initiating' ) {
-			// The request is still being sent. Leave its tracking record alone.
-			return self::pending_state( $order );
+			// The sender holds the order lock until it has saved a result. A free lock means it stopped.
+			if ( ! MMGWC_Payment_Verifier::acquire_order_lock( $order_id ) ) {
+				self::schedule_check( $order_id, self::poll_interval(), $from_scheduled_action );
+				return self::pending_state( $order );
+			}
+			try {
+				$locked = MMGWC_Payment_Context::fresh_order( $order_id );
+				if ( $locked instanceof WC_Order && (string) $locked->get_meta( MMGWC_META_INITIATED_STATUS ) === 'initiating' ) {
+					self::mark_initiation_uncertain( $locked, (string) $locked->get_meta( MMGWC_META_INITIATED_CORRELATION ), 'interrupted' );
+					self::unschedule_order( $order_id );
+				}
+				return self::pending_state( $locked instanceof WC_Order ? $locked : $order );
+			} finally {
+				MMGWC_Payment_Verifier::release_order_lock( $order_id );
+			}
 		}
 		if ( in_array( $stored_status, array( 'initiation_uncertain', 'verification_failed', 'review', 'payment_confirmed_review' ), true ) ) {
 			self::unschedule_order( $order_id );
@@ -735,7 +749,7 @@ final class MMGWC_Initiated_Payments {
 		if ( self::customer_must_not_approve( $order ) ) {
 			return self::state( 'review', 'Do not approve this request. The order is closed and the store is reviewing its merchant records for any late payment.' );
 		}
-		if ( in_array( $status, array( 'initiating', 'initiation_uncertain' ), true ) ) {
+		if ( $status === 'initiation_uncertain' ) {
 			return self::state( 'review', 'MMG did not return a final result. Do not pay again while the store reviews the payment record.' );
 		}
 		if ( in_array( $status, array( 'verification_failed', 'review' ), true ) ) {
