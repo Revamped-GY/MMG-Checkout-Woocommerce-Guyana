@@ -582,13 +582,20 @@ final class MMGWC_Payment_Verifier {
 	 */
 	private static function claim_transaction( string $scope, string $transaction_id, int $order_id, string $mode, bool $may_take = false ): bool {
 		$key = 'mmgwc_transaction_claim_' . hash( 'sha256', $scope . '|' . $transaction_id );
+		$held_before = MMGWC_Atomic_Option::reserved_value( $key ) === (string) $order_id;
 		if ( ! MMGWC_Atomic_Option::reserve( $key, (string) $order_id ) ) {
 			return false;
 		}
 		// A live payment also takes the claim every payment method shares, so one payment never pays two orders. When
 		// MMG tied this payment to this order, it takes the claim from an MMG transfer order that typed the same ID.
 		// Sandbox payments are test money and never touch live claims.
-		return $mode !== 'live' || MMGWC_Transaction_Claim::reserve( $transaction_id, $order_id ) || ( $may_take && MMGWC_Transaction_Claim::take_from_transfer_order( $transaction_id, $order_id ) );
+		if ( $mode !== 'live' || MMGWC_Transaction_Claim::reserve( $transaction_id, $order_id ) || ( $may_take && MMGWC_Transaction_Claim::take_from_transfer_order( $transaction_id, $order_id ) ) ) {
+			return true;
+		}
+		if ( ! $held_before ) {
+			MMGWC_Atomic_Option::delete_if_owned( $key, (string) $order_id );
+		}
+		return false;
 	}
 
 	private static function transaction_scope( string $mode, array $config ): string {
