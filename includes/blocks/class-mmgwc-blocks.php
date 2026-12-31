@@ -23,6 +23,15 @@ final class MMGWC_Blocks {
 		self::$initialized = true;
 
 		add_action( 'woocommerce_blocks_payment_method_type_registration', array( __CLASS__, 'register' ), 10, 1 );
+		add_action( 'woocommerce_blocks_checkout_enqueue_data', array( __CLASS__, 'enqueue_style' ) );
+	}
+
+	/**
+	 * WooCommerce asks a payment method for its scripts on every page, so the style is added here,
+	 * where a Checkout block is shown.
+	 */
+	public static function enqueue_style(): void {
+		wp_enqueue_style( 'mmgwc-gateway-frontend', MMGWC_PLUGIN_URL . 'assets/css/gateway.css', array(), MMGWC_VERSION );
 	}
 
 	/**

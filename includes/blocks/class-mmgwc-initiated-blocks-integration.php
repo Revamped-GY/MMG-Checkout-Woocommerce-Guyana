@@ -25,7 +25,6 @@ final class MMGWC_Initiated_Blocks_Integration extends AbstractPaymentMethodType
 
 	public function get_payment_method_script_handles() {
 		$handle = 'mmgwc-initiated-blocks';
-		wp_enqueue_style( 'mmgwc-gateway-frontend', MMGWC_PLUGIN_URL . 'assets/css/gateway.css', array(), MMGWC_VERSION );
 		wp_register_script(
 			$handle,
 			MMGWC_PLUGIN_URL . 'assets/js/initiated-blocks.js',
